@@ -13,6 +13,13 @@ by the backtests' rules, so a SIM run can reproduce a backtest's trade list:
 
 Positions and cash change only through these fills. Sale proceeds in the ``cash`` account model
 settle at the next session (:meth:`SimGateway.start_session`).
+
+Cash never goes below zero (F-183). An accepted buy reserves its quantity times the last close,
+and buying power is settled cash minus those reservations, so pending buys cannot together exceed
+the cash. At the fill the cost is checked again at the actual price including slippage: a buy the
+cash no longer covers (after a gap, or because of slippage) is ``REJECTED`` with no fill and no
+change to cash or positions. There are no partial fills. Buys filling on the same bar are checked
+in the order they were sent.
 """
 
 from __future__ import annotations
@@ -59,6 +66,7 @@ class _Order:
     avg_price: float | None = None
     updated_at: datetime | None = None
     live_from_bar: datetime | None = None  # protective sells: the first bar they can fill on
+    reserved: float = 0.0  # buys: qty x last close at acceptance, held until the order is done
 
 
 @dataclass
@@ -135,12 +143,17 @@ class SimGateway:
             raise OrderRejected("client_order_id is not ours", duplicate_client_order_id=False)
         if req.client_order_id in self._orders:
             raise OrderRejected("client_order_id must be unique", duplicate_client_order_id=True)
+        reserve = 0.0
         if req.side is OrderSide.BUY:
             estimate = self._last_close.get(req.symbol)
             if estimate is None:
                 raise OrderRejected("no price for symbol", duplicate_client_order_id=False)
-            if req.qty * estimate > self._buying_power():
-                raise OrderRejected("insufficient buying power", duplicate_client_order_id=False)
+            reserve = req.qty * estimate
+            if reserve > self._buying_power():
+                raise OrderRejected(
+                    "insufficient buying power (pending buys included)",
+                    duplicate_client_order_id=False,
+                )
         else:
             held = self._positions.get(req.symbol)
             available = (held.qty if held else 0) - open_sell_qty(
@@ -152,7 +165,7 @@ class SimGateway:
                 )
         now = self.clock.now()
         self._seq += 1
-        order = _Order(req, f"sim-{self._seq}", now, updated_at=now)
+        order = _Order(req, f"sim-{self._seq}", now, updated_at=now, reserved=reserve)
         self._orders[req.client_order_id] = order
         if req.order_class == "oco":
             held = self._positions[req.symbol]
@@ -252,7 +265,9 @@ class SimGateway:
         return [o for o in self._orders.values() if o.status in _OPEN and keep(o)]
 
     def _buying_power(self) -> float:
-        return max(self.cash, 0.0)  # settled cash only; margin is not used (gross <= 75%)
+        """Settled cash minus open buys' reservations; margin is not used (gross <= 75%)."""
+        pending = sum(o.reserved for o in self._live(lambda o: o.ask.side is OrderSide.BUY))
+        return max(self.cash - pending, 0.0)
 
     def _equity(self) -> float:
         return (
@@ -283,6 +298,10 @@ class SimGateway:
         req = order.ask
         qty = req.qty
         if req.side is OrderSide.BUY:
+            if qty * price > self.cash:  # F-183: never fill into negative cash, never part-fill
+                order.status = BrokerOrderStatus.REJECTED
+                order.updated_at = self.clock.now()
+                return
             self.cash -= qty * price
             held = self._positions.get(req.symbol)
             if held is None:

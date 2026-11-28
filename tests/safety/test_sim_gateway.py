@@ -168,3 +168,74 @@ def test_sim_module_never_imports_alpaca():
             names.add(node.module)
     assert not any(n == "alpaca" or n.startswith("alpaca.") for n in names)
     assert "semiedge.safety.broker" not in names
+
+
+# ---------------------------------------------------------- F-183: cash never goes negative
+
+MODELS = ("unrestricted", "margin_pdt", "cash")
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_pending_buys_reserve_buying_power(model):
+    """Two 8-share buys at $100 from $1,000: the second exceeds what the first left (F-183)."""
+    gw, _ = _gw(model, cash=1000.0)
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0), "AMD": _bar(100.0)})
+    gw.send_order(_buy(8, "NVDA"))
+    assert gw.get_account_snapshot().buying_power == pytest.approx(200.0)
+    with pytest.raises(OrderRejected, match="buying power"):
+        gw.send_order(_buy(8, "AMD"))
+    gw.send_order(_buy(2, "AMD"))  # exactly what is left still fits
+    gw.on_bar(_k(1), {"NVDA": _bar(100.0), "AMD": _bar(100.0)})
+    assert gw.cash == pytest.approx(0.0)
+    assert {p.symbol: p.qty for p in gw.get_positions()} == {"NVDA": 8.0, "AMD": 2.0}
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_a_canceled_pending_buy_releases_its_reservation(model):
+    gw, _ = _gw(model, cash=1000.0)
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0), "AMD": _bar(100.0)})
+    first = gw.send_order(_buy(8, "NVDA"))
+    gw.request_cancel(first.broker_order_id)
+    assert gw.get_account_snapshot().buying_power == pytest.approx(1000.0)
+    gw.send_order(_buy(8, "AMD"))
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_a_gap_that_makes_a_buy_unaffordable_rejects_it_and_changes_nothing(model):
+    gw, _ = _gw(model, cash=1000.0)
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0)})
+    sent = gw.send_order(_buy(10))  # $1,000 at the estimate: accepted
+    gw.on_bar(_k(1), {"NVDA": _bar(110.0)})  # the open gaps up 10%: $1,100 > $1,000
+    order = gw.lookup_order(sent.client_order_id)
+    assert order is not None
+    assert (order.status, order.filled_qty, order.filled_avg_price) == (
+        BrokerOrderStatus.REJECTED,
+        0,
+        None,
+    )
+    assert gw.cash == pytest.approx(1000.0)
+    assert gw.get_positions() == ()
+    assert gw.list_fills(after=T0 - timedelta(days=1)) == ()
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_same_bar_buys_fill_in_send_order_and_the_unaffordable_one_is_rejected(model):
+    gw, _ = _gw(model, cash=1000.0)
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0), "AMD": _bar(100.0)})
+    a = gw.send_order(_buy(4, "NVDA"))
+    b = gw.send_order(_buy(4, "AMD"))
+    gw.on_bar(_k(1), {"NVDA": _bar(130.0), "AMD": _bar(130.0)})  # $520 each against $1,000
+    assert gw.lookup_order(a.client_order_id).status is BrokerOrderStatus.FILLED
+    assert gw.lookup_order(b.client_order_id).status is BrokerOrderStatus.REJECTED
+    assert gw.cash == pytest.approx(480.0)
+    assert gw.cash >= 0
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_slippage_counts_against_affordability(model):
+    gw, _ = _gw(model, slip=10.0, cash=1000.0)
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0)})
+    sent = gw.send_order(_buy(10))
+    gw.on_bar(_k(1), {"NVDA": _bar(100.0)})  # 10 x 100.10 = $1,001 > $1,000
+    assert gw.lookup_order(sent.client_order_id).status is BrokerOrderStatus.REJECTED
+    assert gw.cash == pytest.approx(1000.0)
