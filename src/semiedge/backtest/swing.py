@@ -116,10 +116,24 @@ def _sma(c: pd.Series[float], n: int) -> np.ndarray:
     return c.rolling(n).mean().to_numpy()  # NaN when any close in the window is missing
 
 
-def week_ends(sessions: list[date]) -> np.ndarray:
-    """True on the last session of each ISO week (the final session of the panel included)."""
+def week_ends(sessions: list[date], calendar: TradingCalendar | None = None) -> np.ndarray:
+    """True on the last session of each ISO week, by the exchange calendar.
+
+    The panel's final session is a week end only when the calendar's next session falls in a
+    later ISO week, so a signal does not appear on a Monday cutoff and vanish once Tuesday's bar
+    arrives (F-231).
+    """
+    if not sessions:
+        return np.array([], dtype=bool)
+    cal = calendar or TradingCalendar("XNYS")
     weeks = [s.isocalendar()[:2] for s in sessions]
-    return np.array([i + 1 == len(weeks) or weeks[i + 1] != weeks[i] for i in range(len(weeks))])
+    following = cal.next_session(sessions[-1]).isocalendar()[:2]
+    return np.array(
+        [
+            weeks[i + 1] != weeks[i] if i + 1 < len(weeks) else following != weeks[i]
+            for i in range(len(weeks))
+        ]
+    )
 
 
 def build(  # noqa: PLR0912, PLR0915 - one branch per candidate keeps the rules side by side
@@ -711,6 +725,14 @@ FORWARD_RULE = "T1"
 FORWARD_INDEX = "QQQ"
 FORWARD_START = date(2026, 11, 13)  # $5,000 in cash at this close; first fills the next open
 FORWARD_STOP_LOSS = 0.15
+
+
+def forward_stop_index(equity: list[float], start_equity: float) -> int | None:
+    """The first session whose equity is 15% or more below the start (spec), else None (F-232)."""
+    floor = start_equity * (1 - FORWARD_STOP_LOSS)
+    return next((i for i, e in enumerate(equity) if e <= floor), None)
+
+
 TREND_CANDIDATES = ("T1", "T2")
 TREND_NULL = "Tn"
 TREND_MIN_TRADES = 150

@@ -1131,7 +1131,7 @@ def _cmd_backtest_swing(args: argparse.Namespace) -> int:  # noqa: PLR0912, PLR0
     return EXIT_OK
 
 
-def _cmd_forward_trend(args: argparse.Namespace) -> int:
+def _cmd_forward_trend(args: argparse.Namespace) -> int:  # noqa: PLR0912, PLR0915 - one ledger, spec order
     """trend_v1 forward ledger: frozen T1 on bars after 2026-11-13; never places orders (#180)."""
     from semiedge.backtest import swing  # noqa: PLC0415
 
@@ -1164,8 +1164,25 @@ def _cmd_forward_trend(args: argparse.Namespace) -> int:
     )
     if not run.sessions:
         raise CommandError(EXIT_DATA, "No cached session in the forward window.")
+    breach = swing.forward_stop_index(run.equity, args.equity)
+    stopped_on = run.sessions[breach] if breach is not None else None
+    if stopped_on is not None and date.fromisoformat(stopped_on) < end:
+        # F-232: the forward test ends at the first breach; nothing after it is part of the ledger
+        end = date.fromisoformat(stopped_on)
+        run = swing.replay(
+            panel,
+            swing.build(panel, symbols, index, swing.FORWARD_RULE),
+            start=swing.FORWARD_START,
+            end=end,
+            start_equity=args.equity,
+            limits=limits,
+            slippage_bps=swing.DECISION_SLIPPAGE,
+        )
+    if stopped_on is not None:
+        run.planned_entries = []
+        run.entries_blocked = f"forward test stopped on {stopped_on} (15% below start, spec)"
     summary = run.summary()
-    stop_early = summary["net_pct"] <= -swing.FORWARD_STOP_LOSS * 100
+    stop_early = stopped_on is not None
     report = {
         "strategy": "trend_v1 forward (frozen T1)",
         "labels": [
@@ -1179,6 +1196,8 @@ def _cmd_forward_trend(args: argparse.Namespace) -> int:
         "summary": summary,
         "index_buy_and_hold_pct": swing.index_buy_and_hold(panel, index, swing.FORWARD_START, end),
         "stop_early": stop_early,
+        "stopped_on": stopped_on,
+        "drawdown_halts": run.drawdown_halts,
         "trades": [asdict(t) for t in run.trades],
         "open_positions": run.open_positions,
         "entries_blocked": run.entries_blocked,
@@ -1198,7 +1217,18 @@ def _cmd_forward_trend(args: argparse.Namespace) -> int:
         f"{index} {report['index_buy_and_hold_pct']}%",
     ]
     if stop_early:
-        lines.append("STOP EARLY: forward equity is 15% or more below its start (spec).")
+        lines.append(
+            f"STOPPED on {stopped_on}: forward equity fell 15% or more below its start (spec)."
+        )
+    # F-233: the spec's report lists every closed trade and every drawdown halt
+    lines.append("closed trades:" if run.trades else "closed trades: none")
+    for t in run.trades:
+        lines.append(
+            f"  {t.symbol:<6} {t.shares:>4} sh, {t.entry_session} at {t.fill:.2f} -> "
+            f"{t.exit_session} at {t.exit_price:.2f} ({t.reason}), {t.pnl:+.2f}"
+        )
+    halts = ", ".join(run.drawdown_halts) if run.drawdown_halts else "none"
+    lines.append(f"drawdown halts: {halts}")
     lines.append("open positions:" if run.open_positions else "open positions: none")
     for pos in run.open_positions:
         lines.append(

@@ -525,3 +525,27 @@ def test_forward_ledger_starts_in_cash_and_never_reads_before_its_start(
     assert "planned entries for the next open (SIM, not orders):" in text
     assert cli.main([*base, "--output", str(out)]) != 0  # an existing file is never overwritten
     assert cli.main([*base, "--as-of", "2026-11-12"]) != 0
+
+
+# ------------------------------------------- F-231..F-233 (Codex review of #182)
+
+
+def test_week_end_status_comes_from_the_calendar_not_the_panel_end():
+    monday = CAL.sessions_in_range(date(2026, 11, 9), date(2026, 11, 16))
+    assert monday[-1] == date(2026, 11, 16)
+    flags = swing.week_ends(monday, CAL)
+    assert not flags[-1]  # a Monday cutoff is not a week end
+    assert flags[monday.index(date(2026, 11, 13))]  # the Friday before is
+    with_tuesday = CAL.sessions_in_range(date(2026, 11, 9), date(2026, 11, 17))
+    np.testing.assert_array_equal(swing.week_ends(with_tuesday, CAL)[:-1], flags)
+    friday = CAL.sessions_in_range(date(2026, 11, 9), date(2026, 11, 13))
+    assert swing.week_ends(friday, CAL)[-1]
+    # Good Friday 2026-04-03: the Thursday before is that week's last session
+    holy = CAL.sessions_in_range(date(2026, 3, 30), date(2026, 4, 2))
+    assert swing.week_ends(holy, CAL)[-1]
+
+
+def test_forward_stop_is_the_first_breach_not_the_final_equity():
+    assert swing.forward_stop_index([5000.0, 4200.0, 5100.0], 5000.0) == 1
+    assert swing.forward_stop_index([5000.0, 4250.0], 5000.0) == 1  # exactly 15% below
+    assert swing.forward_stop_index([5000.0, 4300.0, 4900.0], 5000.0) is None
