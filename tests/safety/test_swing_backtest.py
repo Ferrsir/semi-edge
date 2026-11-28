@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import date
 from pathlib import Path
 
@@ -188,6 +189,44 @@ def test_an_open_at_or_below_the_stop_cancels_the_entry():
 
 
 # ------------------------------------------------------------------ portfolio run
+
+
+def _gap_run(limits, opens_tail: list[float], slippage_bps: float):
+    """T2 signal at the close of n-1 (160, planned stop 160 - 3 ATR); fills at the open of n."""
+    closes = [o + 1.0 for o in opens_tail]
+    panel, book, start, end, n = _trend_case(closes, opens=opens_tail)
+    run = swing.replay(
+        panel, book, start=start, end=end, start_equity=5000.0, limits=limits,
+        slippage_bps=slippage_bps,
+    )  # fmt: skip
+    stop = 160.0 - book.rule.stop_atr * float(panel.atr["X"][n - 1])
+    planned = min(
+        math.floor(5000.0 * limits.max_risk_per_trade_pct / (160.0 - stop)),
+        math.floor(5000.0 * limits.max_position_pct / 160.0),
+    )
+    assert not run.trades  # three sessions after the signal: the position is still open
+    (first,) = run.open_positions
+    assert first["entry_session"] == panel.sessions[n].isoformat()
+    assert first["stop"] == pytest.approx(stop, abs=1e-4)
+    return first, stop, planned
+
+
+@pytest.mark.parametrize("bps", [0.0, 20.0])
+def test_gap_up_fill_caps_shares_by_actual_entry_to_stop_risk(limits, bps):
+    """F-179/F-180 class: a gap widens fill - stop, so the reserved quantity must shrink."""
+    first, stop, planned = _gap_run(limits, [170.0, 172.0, 173.0], bps)
+    budget = 5000.0 * limits.max_risk_per_trade_pct
+    fill, shares = first["fill"], first["shares"]
+    assert fill == pytest.approx(170.0 * (1 + bps / 1e4), abs=1e-4)
+    assert shares * (fill - stop) <= budget + 1e-6
+    assert shares == math.floor(budget / (fill - stop)) < planned
+
+
+def test_favorable_fill_never_increases_the_reserved_quantity(limits):
+    first, stop, planned = _gap_run(limits, [158.0, 172.0, 173.0], 0.0)
+    assert stop < 158.0
+    assert first["shares"] == planned  # actual risk is smaller; the reservation is the ceiling
+    assert first["shares"] * (first["fill"] - stop) <= 5000.0 * limits.max_risk_per_trade_pct
 
 
 def _market(seed: int = 2, n: int = 520, symbols: int = 8, drift: float = 0.001):
