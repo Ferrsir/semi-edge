@@ -31,57 +31,81 @@ retests `dip_v1` S1, `swing_v1` R3 or B1/B2 as they were specified.
 
 - **Bars.** Alpaca SIP 1-minute bars, regular session only, raw and split-adjusted, for the 16
   stocks in `config/universe.yaml` plus SMH, SOXX, QQQ and SPY. Alpaca time-stamps a bar with the
-  start of its minute, so bar t covers [t, t+1 min) and is complete only after t+1.
+  start of its minute, so bar m of a session covers [open + m min, open + m + 1 min) and is
+  complete only at open + m + 1 min.
 - **Quotes.** Before any analysis, check whether Alpaca serves historical SIP NBBO quotes for the
-  development period at a usable size and rate. If it does, store the quote nearest each modelled
-  fill (at or before the fill time) and use the quoted half-spread as part of the cost. If it does
-  not, use the cost grid below and label every result "cost assumed, not measured".
+  discovery period at a usable size and rate, and record the answer in the data report. The cost
+  rule below covers both outcomes.
 - **Provenance.** Every fetch writes a manifest with the source, feed, adjustment, symbol, date
   range, fetch time, row count and file SHA-256. Raw downloads stay git-ignored and re-creatable.
 - **Validation, before any statistic.**
-  - Reuse the shared placeholder-bar rule (recovery audit §6) and count what it masks per symbol.
+  - Apply the shared placeholder-bar rule (recovery audit §6) and count what it masks per symbol.
+    For minute bars a zero-volume bar is also missing.
   - Reject bars with high < low, open or close outside [low, high], non-positive prices, duplicate
     timestamps, or timestamps outside the session from `TradingCalendar` (early closes included).
-  - A missing minute is missing. Prices are never forward-filled, and no event is taken whose
-    signal window or fill bar is missing for either stock.
+  - A missing minute is missing. Prices are never forward-filled.
   - Before each cross-symbol computation, assert coverage: the count of aligned minutes per day per
-    pair, and zero NaN after alignment in the rows used. Report the counts next to every result.
-    A comparison that drops missing rows answers a smaller question than it claims.
-  - Mark LULD halts as missing where the data shows them (a run of absent minutes during the
-    session) and report them.
+    pair, and zero NaN in the rows used after alignment. Report the counts next to every result.
+  - A run of absent minutes during the session for one symbol is reported as a probable halt.
   - Split adjustment is checked against the corporate-actions ledger (#18) for the sample.
 
-## Periods
+## Periods and what earlier work has seen
 
-| Block | Dates | Use | What earlier work has seen |
+| Block | Dates | Use |
+|---|---|---|
+| Discovery (D) | 2019-01-02..2022-12-30 | Stages A to C, selection |
+| Validation (V) | 2023-01-03..2024-11-12 | H1 Stage V, once |
+| Examined (E) | 2024-11-13..2026-11-13 | Descriptive only, labelled |
+| Forward (F) | from the first session after the H1 strategy spec merges | Frozen SIM ledger |
+
+Earlier SEMI-EDGE tests have already read:
+
+| Data | Symbols | Dates | Tests |
 |---|---|---|---|
-| Discovery (D) | 2019-01-02..2022-12-30 | Stages A to C, selection | Daily bars read by dip_v1 and swing_v1. No intraday data read |
-| Validation (V) | 2023-01-03..2024-11-12 | Stage V, once | Daily bars read. No intraday data read |
-| Examined (E) | 2024-11-13..2026-11-13 | Descriptive only, labelled | 5-minute bars read by six same-day tests and by B1/B2 |
-| Forward (F) | first session after the H1 engine merges, at least 60 sessions | SIM ledger | Nothing |
+| Daily bars | U16, SMH, QQQ | 2016-01-04..2026-11-13 | momentum_v1, dip_v1, swing_v1, trend_v1 |
+| Daily bars | the 64 added U80 names | 2016-01-04..2026-11-13 | dip_v1 replication, skill_follow_v1, swing_v1, trend_v1 |
+| Daily bars | X60, Y60 | 2016-01-04..2026-11-13 | swing_v1, trend_v1 |
+| 5-minute bars | U16, SMH, QQQ | 2024-11-13..2026-11-13 | intraday_v1 and the five later same-day tests |
+| 5-minute bars | the 64 added U80 names | 2024-12-16..2026-06-30 | skill_follow_v1 (development; its holdout was not run) |
 
-V's minute bars are not fetched until the selection from D is locked in a commit, so V cannot leak
-into selection by accident. E is never used as confirmation. F is the only untouched evidence.
+D and V are therefore previously examined periods seen at a new resolution: their daily outcomes
+for every symbol here are known. Results on D and V are historical evidence, and only F is
+untouched. V's minute bars are fetched only after the H1 selection is committed, so V cannot
+inform selection by accident. E is never used as confirmation.
 
-## Definitions used by every stage
+## Definitions
 
-- Minute log return `r(t) = ln(C(t) / C(t-1))` within a session; the first minute of a session
-  uses the open. Overnight returns are excluded.
-- Residual return. For each stock, `e(t) = r(t) - b_Q * q(t) - b_S * s(t)`, where `q` is QQQ's
-  return and `s` is a sector factor. The betas come from a regression over the previous 20
-  sessions only, refreshed daily, so day d uses betas known at the close of d-1. Two sector factors
-  are reported: SMH, and an equal-weight average of the other 15 stocks ("sector ex-target"). SMH
-  holds the target, which links the two mechanically, so the ex-target factor is primary.
-- Standardised signal. `z_A(t, k)` is A's residual return over the last k minutes divided by the
-  standard deviation of the same quantity at the same time of day (30-minute buckets) over the
-  previous 20 sessions.
-- Decision and fill. A signal computed from bar t is known when bar t completes, at t+1. The
-  primary assumption fills at the **open of bar t+2**, which allows up to a minute for the data to
-  arrive and the order to reach the market. Sensitivities: the volume-weighted price of bar t+1
-  (optimistic) and the open of bar t+3 (one more minute of delay).
-- Decision window. Signals are taken from 09:35 to 15:30 ET, so every horizon ends before 16:00.
-- Cost grid, per side, on top of any measured half-spread: 2, 5 and 10 bps. The decision cost is
-  5 bps per side. The quoted half-spread replaces the grid's spread part when quotes exist.
+Times are bar indices within one session. For symbol X, `O_X(m)` and `C_X(m)` are bar m's open
+and close. `M` is the number of bars in the session from `TradingCalendar` (390, or fewer on an
+early close).
+
+1. **Minute return.** `r_X(m) = ln C_X(m) - ln C_X(m-1)` for m >= 1, and
+   `r_X(0) = ln C_X(0) - ln O_X(0)`. Overnight returns are excluded.
+2. **Sector factor, ordered pair (A, B).** `S_AB(m)` is the equal-weight mean of `r` over the 14
+   stocks other than A and B with a bar at m (at least 10 required, else missing). Excluding both
+   stocks keeps A and B out of each other's factor.
+3. **Sector factor as leader of B.** `S_B(m)` is the same mean over the 15 stocks other than B. In
+   these tests the sector is the predictor, so the sector control is dropped and QQQ is the only
+   factor. The same holds for SMH as leader of B, which is reported separately because SMH holds B.
+4. **Residual return.** For a stock X in the context of pair (A, B),
+   `e_X(m) = r_X(m) - a_X - bQ_X * r_QQQ(m) - bS_X * S_AB(m)` (sector term dropped for sector-leader
+   tests). `a, bQ, bS` are OLS estimates, with an intercept, on every complete minute m >= 1 of the
+   previous 20 sessions. A day is skipped for that pair, and counted, if fewer than 15 of those
+   sessions are complete or the design matrix has a condition number above 1e8.
+5. **Window sums.** `W_X(t, k) = sum of e_X(j) for j = t-k+1..t`, and likewise `WQ(t, k)` and
+   `WS(t, k)` for the raw QQQ and sector returns over the same past minutes.
+6. **Standardised signal.** `z_A(t, k) = W_A(t, k) / sd`, where `sd` is the standard deviation of
+   `W_A(j, k)` over every bar j in the same 30-minute bucket as t in the previous 20 sessions.
+   At least 100 such values are required, else there is no signal at t.
+7. **Decision time.** Bar t is complete at open + t + 1 min. The decision uses only bars up to and
+   including t, plus betas and scales from earlier sessions.
+8. **Fill and exit.** Primary: entry at `O_B(t+2)` and exit at `O_B(t+2+h)`, which allows up to a
+   minute for data to arrive and an order to reach the market. Optimistic sensitivity: entry
+   `O_B(t+1)`, exit `O_B(t+1+h)`. Delayed sensitivity: entry `O_B(t+3)`, exit `O_B(t+3+h)`. The
+   horizon h is the same in all three.
+9. **Eligible decisions.** `t >= 5` and `t + 3 + h <= M - 1`, so the delayed exit bar exists for
+   every horizon tested, including on early closes. Decisions also need every bar of A and B in
+   `[t-k+1, t+3+h]` to be present; otherwise the decision is dropped and counted by reason.
 
 ## Stage A: structure (Discovery only, descriptive)
 
@@ -91,111 +115,139 @@ On D, report:
 - cross-correlations of residual returns at lags -10..+10 minutes for every ordered pair, with
   day-block bootstrap 95% intervals;
 - the lag with the largest absolute cross-correlation per pair, with its interval;
-- the same with returns on 5-minute bars, to show what the coarser bars hide.
+- the same on 5-minute bars, to show what coarser bars hide.
 
 Stage A selects nothing. A high correlation at some lag is not a signal, and the lag that looks
 best in A is not carried forward by itself.
 
 ## Stage B: predictive test (Discovery)
 
-For every ordered pair (A, B) of the 16 stocks (240 relations), plus the sector ex-target factor
-and SMH as leaders of each stock (32), for leader windows k in {1, 5} minutes and horizons h in
-{5, 15, 30} minutes: 272 x 2 x 3 = **1,632 tests**.
+Relations: every ordered pair (A, B) of the 16 stocks (240), plus the sector factor and SMH as
+leaders of each stock (32), for k in {1, 5} and h in {5, 15, 30}: 272 x 2 x 3 = **1,632 tests**.
+This family is fixed. The factor construction above is the only one tested.
 
-Regression of B's residual return from the fill (open of t+2) to t+2+h on `z_A(t, k)`, with
-controls B's own `z_B(t, k)`, the QQQ and sector returns over the same window, and time-of-day
-dummies. Inference uses standard errors clustered by day and a day-block bootstrap (1,000
-resamples of whole days, so every stock's same-day observations stay together).
+Model for each test, over every eligible decision bar t in D:
 
-Multiple testing: a relation passes Stage B only if its coefficient survives the Romano-Wolf
-stepdown at 5% family-wise error across all 1,632 tests (same day-block bootstrap) and is in the
-expected direction (positive: B follows A).
+`y = c + beta * z_A(t, k) + g1 * z_B(t, k) + g2 * WQ(t, k) + g3 * WS(t, k) + bucket dummies + u`
 
-Incremental value: for each passing relation, a walk-forward inside D with yearly folds (fit on
-earlier years, score the next) must show positive out-of-sample R-squared over the null model,
-which has the same controls without `z_A`, in at least 3 of the 4 folds.
+where `y = ln(O_B(t+2+h) / O_B(t+2)) - bQ_B * ln(O_QQQ(t+2+h) / O_QQQ(t+2)) -
+bS_B * (mean over the factor's stocks of ln(O(t+2+h) / O(t+2)))`, with B's betas from definition 4.
+Every regressor is known at decision time; `y` is the residual return over the trade. The `g3`
+term is dropped for sector-leader tests. Bucket dummies are the twelve 30-minute buckets less one.
+A test with fewer than 500 observations or a singular design is recorded as failed and stays in
+the family as not rejected.
+
+Inference and multiple testing:
+
+- Statistic: `T = beta_hat / se`, with `se` clustered by day. The hypothesis is one-sided,
+  H0: beta <= 0 (B follows A).
+- Bootstrap: 1,000 resamples of whole days drawn with replacement from D, the same days for all
+  1,632 tests in a resample (so cross-stock dependence within a day is kept), seed 20261128. Each
+  resample refits every test and computes the null-centred statistic
+  `T* = (beta* - beta_hat) / se*`. A test that fails in a resample contributes minus infinity.
+- Romano-Wolf stepdown at 5% family-wise error: order the tests by T; at each step take the 95th
+  percentile of the resample maxima of T* over the tests not yet rejected; reject every remaining
+  test whose T exceeds it; repeat until a step rejects nothing.
+- Incremental value: for each rejected test, three walk-forward folds inside D (fit 2019, score
+  2020; fit 2019-2020, score 2021; fit 2019-2021, score 2022). The out-of-sample R-squared of the
+  full model over the same model without `z_A` must be positive in at least 2 of the 3 folds and
+  positive when the three scored years are pooled.
 
 ## Stage C: economic event study (Discovery)
 
-For each relation that passes B:
+For each relation that passes B, with its k and h:
 
-- Event: `z_A(t, k) >= 3` while B has not moved with it, `|z_B(t, k)| < 1`. One event per pair
-  per 30 minutes (the first one counts). The event study records both signs; a tradable candidate
-  is long-only, matching the risk policy.
-- Outcome: B's return from the fill to t+2+h, minus the cost, in bps. No stop or target in Stage C.
-- Gates, all at the decision cost of 5 bps per side:
-  - C1: mean net return > 0, with the day-block bootstrap 95% lower bound > 0;
-  - C2: mean net return > 0 with the 5 best days removed;
+- **Events.** Long event at t: `z_A(t, k) >= 3` and `|z_B(t, k)| < 1`. Short event: `z_A <= -3`
+  and `|z_B| < 1`, recorded descriptively only; a tradable candidate is long-only under the risk
+  policy. After an event the next one for the same ordered pair is no earlier than t + 30.
+- **Outcome.** Raw net return of the long trade in bps:
+  `10,000 * ln(exit / entry) - cost_in - cost_out`, using the fill and exit of definition 8.
+- **Cost, per side, in bps.** `cost = spread_part + 5`. When quotes are available, `spread_part`
+  is the half-spread of the last NBBO quote at or before the fill time, accepted only if it is no
+  older than 2 seconds, bid > 0, ask > bid and the spread is at most 1% of the mid; a rejected
+  quote is replaced by that symbol's median accepted half-spread for the same day, and a day with
+  no accepted quote for the symbol drops its events (counted). When no historical quotes are
+  available, `spread_part` is 5 bps and every result is labelled "cost assumed, not measured".
+  The grid of 2 and 10 bps in place of the fixed 5 is reported as sensitivity.
+- **Days.** A day's net is the sum of its events' net returns. The 5 best days are the 5 with the
+  highest day net.
+- **Gates**, at the decision cost:
+  - C1: the mean net return per event is above 0, with a day-block bootstrap (seed 20261128,
+    1,000 resamples) 95% lower bound above 0;
+  - C2: the mean net return is above 0 after removing every event on the 5 best days;
   - C3: at least 300 events on at least 60 distinct days;
-  - C4: the 5 best days hold at most 25% of the total net return;
-  - C5: mean net return > 0 under the t+3 fill sensitivity.
-- Reported for every relation, pass or fail: event count, mean, median, interval, win rate, the
-  same at 2 and 10 bps, results by year, time-of-day bucket and volatility tercile (by the prior
-  day's QQQ realised volatility).
-
-Power check: with n events and a per-event standard deviation sigma, the standard error of the
-mean is sigma / sqrt(n). Stage C reports sigma from D. If sigma / sqrt(300) is larger than the
-round-trip decision cost (10 bps), the design cannot tell a profitable effect from zero, and the
-report says so instead of reading the point estimate.
+  - C4: total net is positive and the 5 best days hold at most 25% of it;
+  - C5: the mean net return is above 0 with the delayed fill and exit.
+- **Report**, for every relation, pass or fail: event count and days, mean, median, interval, win
+  rate, the same at 2 and 10 bps and with the optimistic fill, results by year, by 30-minute
+  bucket and by volatility tercile (prior day's QQQ realised volatility), and the short events.
+- **Power.** The report gives the day-block bootstrap standard error of the mean. If it is larger
+  than the round-trip decision cost, the design cannot tell a profitable effect from zero, and
+  the report says so instead of reading the point estimate.
 
 ## Selection and Stage V
 
-At most three (relation, k, h) candidates go to V: the ones passing every C gate, ranked by the C1
-lower bound. The candidate list and every parameter are committed before V's bars are fetched,
-together with the count of tests run (1,632 in B plus the C relations).
+At most three candidates (relation, k, h) go to V: those passing every C gate, ranked by the C1
+lower bound, then by event count, then by the relation's name. The list and every parameter are
+committed, with the count of tests run, before V's bars are fetched.
 
-V runs once per candidate on 2023-01-03..2024-11-12, with the rules unchanged:
+V runs once per candidate on 2023-01-03..2024-11-12 with the rules unchanged:
 
-- V1: mean net at 5 bps per side > 0, one-sided day-block bootstrap p < 0.05;
-- V2: mean net at 10 bps per side > 0;
-- V3: mean net > 0 with the 5 best days removed;
+- V1: mean net at the decision cost above 0, one-sided day-block bootstrap p-value adjusted by
+  Holm across the selected candidates, below 0.05;
+- V2: mean net above 0 with 10 bps per side in place of 5;
+- V3: mean net above 0 without the 5 best days;
 - V4: at least 100 events.
 
-If nothing passes Stage B or C, or nothing passes V, the result is reported as a null result and
-H1 becomes FAILED in the strategy registry. The plan does not then widen the thresholds, add
-horizons or try another bar size on the same blocks.
+H1 passes for a candidate that meets V1 to V4. If nothing passes B, C or V, the result is reported
+as a null result and H1 becomes FAILED in the strategy registry. The plan does not then widen
+thresholds, add horizons or factor definitions, or try another bar size on D or V.
 
 ## After Stage V
 
-A candidate that passes V becomes a strategy spec (entry, spread limit, stop, target, time exit,
-expiry, sizing under the unchanged `5k` profile) written before its portfolio replay. The replay
-uses the existing engines and their actual-fill risk caps. Its forward test is a SIM ledger on F,
-frozen at the start, with every eligible and rejected signal recorded with quote and timing. Paper
-orders wait for the execution path (recovery audit §5) and an owner decision.
+A candidate that passes V becomes a strategy spec (entry order and its price cap, spread limit,
+stop, target, time exit, signal expiry, sizing under the unchanged `5k` profile) written before
+its portfolio replay. Choosing those exit and sizing rules uses D and V, so the replay is
+development and is labelled that way.
 
-## H2: sector confirmation
+The confirmation is the forward SIM ledger on F. The strategy spec fixes, before F starts: the
+frozen version, a duration of exactly 120 sessions with no early stop except for a safety halt,
+the record of every eligible and rejected signal with quote and timing, and the pass rule (mean
+net return per trade above 0 with a day-block bootstrap 90% lower bound above 0, and median
+realised entry slippage no worse than the cost assumed). Paper orders wait for the execution
+path (recovery audit §5) and an owner decision.
 
-H2 asks whether breadth across the 16 names (the share of stocks above session VWAP, the
-equal-weight sector return over the last 5 and 15 minutes, its acceleration, and relative
-volume) predicts the residual return of stocks that have not yet moved, beyond Stage B's null
-model. It uses the H1 data, periods, fill and cost rules, inference and multiple-testing method.
-Its predictor list, test count and gates are added to this plan as a dated change-log entry
-before Stage B results are read. Otherwise H2 waits for H1's report and gets its own spec.
+## H2, H3 and H4
 
-## H3: temporary divergence
+Each later hypothesis is its own test family with its own family-wise error control, and its
+count is added to the registry. None may change H1's family.
 
-For pairs with a stable residual relation in Stage A, H3 asks what follows a large divergence of
-their residual spread: the laggard catches up, the leader reverses, both move with the market, or
-the divergence continues. Event outcomes are classified into those four and modelled with a
-regularised logistic regression on features known at the event, trained on D with yearly
-walk-forward folds. H3 gets its own spec, written after H1's Stage A report and before any H3
-model is fit. Regression or Granger significance alone is not a result; the test is net return
-per event on V.
+**H2, sector confirmation.** Predictors, fixed now: the share of the 16 stocks above session VWAP,
+the equal-weight sector return over the last 5 and 15 minutes, its change between those two
+windows, and the sector's volume over the last 15 minutes relative to the same window's 20-session
+median. The target is a stock whose own `|z(t, 5)| < 1`. Data, periods, fill, cost and inference
+are H1's. Its full spec, with equations and its test count, is committed before the H1 Stage A
+report is opened; if that does not happen, H2 is confirmed only on F.
 
-## H4: oversold recovery with a sector turn
+**H3, temporary divergence.** For pairs with a stable residual relation in Stage A, what follows a
+large divergence of their residual spread: the laggard catches up, the leader reverses, both move
+with the market, or the divergence continues. H3 chooses pairs from Stage A, so it can be
+confirmed on V only if its spec is committed before H1's V results are read; otherwise only on F.
+Regression or Granger significance is not a result; the test is net return per event.
 
-H4 asks whether the `dip_v1` oversold condition does better when the sector has started to recover
-first (SMH and the sector ex-target factor turning up on the minute bars before the stock does),
-and whether a stock-specific decline behaves differently from a sector-wide one. Every daily bar
-from 2016 to 2026 has already been read by dip_v1, its replication and swing_v1, so a daily-bar
-retest of H4 would not be fresh evidence. H4 is tested only on the 1-minute timing of entries in D
-and V, and on F. It gets its own spec before its data is read.
+**H4, oversold recovery with a sector turn.** Whether the `dip_v1` oversold condition does better
+when SMH and the sector factor turn up on the minute bars before the stock does, and whether a
+stock-specific decline behaves differently from a sector-wide one. Every daily bar from 2016 to
+2026 has been read already, so a daily retest of H4 would not be new evidence. H4 is tested on the
+1-minute timing of entries. Its spec is committed before any H4 statistic is computed and lists
+which H1 outputs its author had seen; it is confirmed on V only if committed before H1's V
+results are read, otherwise only on F.
 
 ## What this plan will not do
 
-- Claim anything below one minute. If Stage A puts the useful lag mostly inside the first
-  minute, the finding is that 1-minute bars cannot resolve it. A sub-minute study would need trade
-  and quote timestamps and its own data plan and spec.
+- Claim anything below one minute. If Stage A puts the useful lag mostly inside the first minute,
+  the finding is that 1-minute bars cannot resolve it. A sub-minute study needs trade and quote
+  timestamps and its own data plan and spec.
 - Use E as validation, retune on F, or call a result validated on D alone.
 - Change risk limits, add leverage or short selling, or expand the universe beyond semiconductors
   to find a passing result.
@@ -207,11 +259,15 @@ and V, and on F. It gets its own spec before its data is read.
 3. 1-minute data fetch for D only, manifests, the validation report and the quote availability
    check. No statistic is computed before the validation report is committed.
 4. Stage A report.
-5. Stage B and C engine, with a future-poisoning test (changing any bar after t must not change
-   a decision at t) and a prefix test (a run cut at day d gives the same decisions up to d), then
-   an independent review of the engine, then the D run.
+5. Stage B and C engine, with a future-poisoning test (changing any bar after t must not change a
+   decision at t), a prefix test (a run cut at day d gives the same decisions up to d), and tests
+   for factor exclusion, singular designs and the eligibility bounds; then an independent review
+   of the engine; then the D run.
 6. Selection commit, V fetch, V run, report.
 
 ## Change log
 
-- 2026-11-28: first version.
+- 2026-11-28: first version (`ed56605`). Revised the same day before any data was fetched, after
+  Codex review F-196 to F-199: explicit equations and timestamps, pair-excluded sector factor,
+  the Romano-Wolf procedure written out, three discovery folds, Holm across V candidates, fixed
+  cost and day definitions, an exposure inventory, and forward-test terms.

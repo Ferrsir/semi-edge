@@ -558,3 +558,62 @@ Auditors: Claude Code (lead/integrator), Codex (independent auditor, issue #34).
 - **F-113 / P3:** split/reverse-split constructors now require supported exchange-session ex-dates, including ledger loading. Four holiday/weekend regressions fail on 96d6c65 and pass now.
 - Validation after rebasing: `pytest -q -p no:cacheprovider` passed1666 tests/two skips (Windows symlink and opt-in paper smoke), with13 pandas deprecation warnings. Ruff check/format, mypy (66 source files) and Bandit passed. Focused suite74 passed; all nine review regressions failed on the original head. No strategy/risk-ceiling change, real data, network request, credential or consumer activation. #18 remains open for verified coverage/source provisioning and integration. Claude exact-head re-review is required; publishing awaits the bot connection.
 
+
+## Recovery audit, 2026-11-28 (Claude lead; Codex `codex exec --sandbox read-only` reviews)
+
+Reviews of local branches `integration/f179-stack` at `ea13c96` (PR #182 plus a merge of #152 plus
+swing fill-risk tests) and `feature/recovery-audit` at `ed56605`. F-190..F-194 were reserved for
+the first review and not used.
+
+### F-189 — daily engine fills approved shares without an actual-risk cap (P1, OPEN, Codex)
+
+`src/semiedge/backtest/engine.py:open_session` fills `approved_shares` at the slipped open and
+checks only cash. Reproduced with `tests/backtest_fixtures.py` (`scenario`, one bar
+16/16.5/15/16): 10 shares at $16 with a $9.50 stop, $65 of entry-to-stop risk against a $25
+budget. This follows `phase2-4-interfaces.md` §3.2 step 3 (an `opg` market order cannot be
+withdrawn), so the fix is the F-200 spec amendment, not a recap at the fill. Only the retired
+momentum_v1 uses this engine.
+
+### F-200 — replay actual-fill caps model an order that cannot be placed (P2, OPEN, Claude)
+
+The #152 and #158 caps (and `swing.py`) shrink the quantity after the fill price is known. A
+market order cannot do that, so the replays downsize after gap-ups and keep size after gap-downs
+in a way no broker order reproduces. Executable equivalent: send the reserved quantity as a limit
+at `stop + budget / qty` (capped by the position limit), unfilled when the open gaps above it.
+Needs an amendment to §3.2 and §6.3 before code; the replay caps stay until then because they
+keep risk inside the budget.
+
+### F-195 — recovery record overstated some verified evidence (P2, FIXED before merge, Codex)
+
+`intraday._grid` (intraday_v1) does not mask zero-volume bars, so "every engine is guarded" was
+wrong; dip_v1's holdout PASS also needed a positive $5,000 run, which predated the F-180 cap; D4
+was not the only positive skill rule. Fixed in the audit and registry; dip_v1's holdout portfolio
+was re-run with the cap (+$143, +2.86%, PASS stands) and the raw outputs committed in
+`docs/recovery/evidence/2026-11-28.md`.
+
+### F-196 — Stage B regression not uniquely defined (P1, FIXED before data, Codex)
+
+Controls could be read as covering the outcome window, the residual outcome was unspecified, and
+an "ex-target" sector factor put A in B's factor and B in A's. The plan now gives equations and
+timestamp bounds, excludes both stocks of a pair from its factor, drops the sector control when
+the sector is the predictor, and fixes refusal rules for short history and singular designs.
+
+### F-197 — selection procedure incomplete (P1, FIXED before data, Codex)
+
+Romano-Wolf was named without its statistic, bootstrap or failure policy; four folds were
+promised from four years; V tested up to three candidates without adjustment; the power check
+ignored within-day dependence. The plan now specifies the studentised one-sided statistic,
+synchronous day resampling with a fixed seed, the stepdown, three folds, Holm across V
+candidates and a day-block standard error.
+
+### F-198 — timing, cost and gate definitions left open (P2, FIXED before data, Codex)
+
+Late signals could end after 16:00, the exit price and cost equation were ambiguous, and "best
+days", missing outcomes and ties were undefined. All are now fixed in the plan.
+
+### F-199 — later confirmation not protected (P2, FIXED before data, Codex)
+
+Historical minute bars were called untouched, the U80 intraday exposure was omitted, and H2-H4
+could be specified after seeing H1 outputs and then reuse V. The plan now inventories exposure by
+symbol, frequency and dates, labels D and V as examined periods at a new resolution, ties H2-H4's
+use of V to commit timing, and fixes the forward test's duration and pass rule.

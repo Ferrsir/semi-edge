@@ -7,8 +7,8 @@ Statuses: `PROPOSED`, `IN DEVELOPMENT`, `FAILED`, `RESEARCH LEAD`, `HISTORICALLY
 `FORWARD TESTING`, `PAPER CANDIDATE`, `RETIRED`. No strategy may be marked validated on in-sample
 results alone.
 
-**Current state (2026-11-28): no strategy has passed its pre-registered test, and none is approved
-for SIM or paper trading.**
+**Current state (2026-11-28): no strategy clears all of its required tests, and none is approved
+for SIM or paper trading.** dip_v1 passed its own holdout and then failed its replication.
 
 Conventions for every entry below:
 
@@ -22,7 +22,9 @@ Conventions for every entry below:
   that reproduces them. Entries marked *(stack)* have their spec, engine and results on an open
   PR that is not yet on `main` (see `docs/recovery/PROJECT_RECOVERY_AUDIT.md` §2).
 - Some dollar results were computed before the actual-fill risk caps (F-179, F-180). The affected
-  figures are flagged. Signal-study R does not depend on position size, so the verdicts stand.
+  figures are flagged. Signal-study R does not depend on position size. The one verdict that also
+  needed a $5,000 result (dip_v1's holdout) was re-run with the cap and still passes; the other
+  failures happened at signal-study gates.
 
 ## Summary
 
@@ -68,9 +70,10 @@ Conventions for every entry below:
 - Development 2016-04-01..2024-12-31 on U16 at 20 bps: S1 +0.008R over 865 trades (95% CI
   -0.032..+0.049), baseline -0.039R; S1 selected. +0.046R at 10 bps.
 - Holdout 2025-01-02..2026-11-13, run once: S1 +0.027R over 158 trades (CI -0.063..+0.116) vs
-  baseline -0.018R. $5,000 run +$181 (+3.6%), max drawdown -6.7%, halted 2026-10-14; SMH +99%
-  over the same period. The $5,000 figures predate the F-180 cap and are invalid as dollar results
-  until re-run.
+  baseline -0.018R. The gate also needed a positive $5,000 net at 20 bps: +$181 (+3.6%) as first
+  reported, +$143 (+2.86%) with max drawdown -6.20% after the F-180 cap (re-run 2026-11-28 on
+  data already read, `docs/recovery/evidence/2026-11-28.md`), halted 2026-10-14 either way. SMH
+  +99% over the same period. PASS.
 - Replication (`docs/specifications/dip_v1_replication.md`, `603958c`) on 64 symbols no earlier
   test read: 2016-2024 at 20 bps -0.019R over 3050 trades (FAIL; +0.021R at 10 bps); 2025-2026
   +0.084R over 664 (PASS); U80 $5,000 run at 20 bps -$103 with a halt (FAIL; +$439 at 10 bps).
@@ -129,8 +132,10 @@ Conventions for every entry below:
   prior close, buy stocks below (B1) or above (B2) the index return, hold to 15:55, stop 0.5 ATR.
 - Development 2024-12-16..2026-06-30 at 10 bps (`semiedge backtest-skill-follow --period
   development`): no pair qualifies. Skill ORB -0.228R over 3629 (U16), -0.218R over 17480 (U80);
-  B1 -0.035R, B2 -0.057R on U16. The only positive mean was the oversold rule D4 on U80, +0.070R
-  over 1026, which was -0.013R on 2016-2024.
+  B1 -0.035R, B2 -0.057R on U16. Some rules had positive development means without meeting
+  every gate, among them A4 (ORB after oversold) on U16, +0.525R over 74; D4 (oversold) on U80,
+  +0.070R over 1026, but -0.013R on 2016-2024; and the three-session follow rules S6 and S7 on U80,
+  +0.060R and +0.067R, both negative on 2016-2024.
 - Status: FAILED. Holdout unused. The lead-lag plan states how its hypotheses differ from B1/B2.
 
 ### swing_v1 *(stack: #182)*
