@@ -554,10 +554,23 @@ def prepare_sessions(
 def intraday_study(
     sessions: list[DaySession], candidate: str, *, slippage_bps: float
 ) -> list[Trade]:
-    return [
-        Trade(t.symbol, t.session, t.r_multiple, t.reason)
-        for t in idip.signal_study(sessions, candidate, slippage_bps=slippage_bps)
-    ]
+    """The shared same-day study, keeping only trades whose every bar was present.
+
+    The spec ("Data") needs every bar a 5-minute candidate reads. The shared study skips a
+    missing bar and can stand in a last-known close for a missing last bar, so a trade whose
+    execution path (fill bar through exit bar) has any missing bar is dropped here (F-226).
+    """
+    by_session = {ds.session.isoformat(): ds for ds in sessions}
+    out: list[Trade] = []
+    for t in idip.signal_study(sessions, candidate, slippage_bps=slippage_bps):
+        if t.reason == "flat_missing_bar":
+            continue
+        b = by_session[t.session].bars[t.symbol]
+        path = slice(t.signal_bar + 1, t.exit_bar + 1)
+        if any(np.isnan(arr[path]).any() for arr in (b.o, b.h, b.lo, b.c)):
+            continue
+        out.append(Trade(t.symbol, t.session, t.r_multiple, t.reason))
+    return out
 
 
 def overnight_study(
@@ -653,10 +666,17 @@ def gate_failures(
     m = s.get("mean_r", -math.inf)
     trimmed = s.get("mean_r_without_top5")
     low = (s.get("mean_r_95ci") or [-math.inf])[0]
+    base_mean = base.get("mean_r")
+    base_ok = (
+        base.get("trades", 0) > 0
+        and isinstance(base_mean, int | float)
+        and math.isfinite(base_mean)
+    )
     return [
+        *([] if base_ok else ["baseline has no trades or no defined mean R"]),  # F-227
         *([f"fewer than {min_trades} trades"] if s.get("trades", 0) < min_trades else []),
         *(["mean R not above 0"] if not m > 0 else []),
-        *(["mean R not above the baseline"] if not m > base.get("mean_r", -math.inf) else []),
+        *(["mean R not above the baseline"] if not (base_ok and m > base_mean) else []),
         *(["mean R without the five best trades not above 0"] if not (trimmed or 0) > 0 else []),
         *(["lower bound of the 95% interval not above 0"] if need_ci and not low > 0 else []),
     ]
