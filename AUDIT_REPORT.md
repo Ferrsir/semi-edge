@@ -703,3 +703,26 @@ Scope-only PASS on F-180 or new signals does not clear this whole-PR blocker.
 - Claude's new #173 screen is active work; its uncommitted implementation was not touched.
 
 Next finding ID: **F-189**.
+
+## F-179 / P1: actual-fill risk sizing correction (#146)
+
+- Reproduced on #130 exact head `901936cf40bab7b92b86b7f8809c77e3065067b3`
+  with hand-built bars: a $100 signal, $99 stop and $110 next open reserves 12 shares,
+  fills 11 and risks $121 against a $50 budget. No market data or credentials used.
+- Before the fix, `uv run pytest -q tests/safety/test_intraday_backtest.py -k
+  'gap_up_fill or favorable_fill'` produced nine failures and one passing control.
+  Cases span unrestricted, margin PDT and cash accounts, zero/20 bps entry slippage,
+  and refusal when even one share exceeds the budget.
+- The fill now also caps reserved shares by the floor of the admission equity risk
+  budget divided by actual slipped entry minus stop. It never increases reserved
+  quantity; a zero quantity uses the existing `fill_over_cap` refusal. This caps
+  planned entry-to-stop risk, not losses from exit slippage or subsequent stop gaps.
+- After the fix: all 41 intraday tests and the full suite pass (2257 passed,
+  two skips); Ruff check/format and mypy pass. No strategy or ceiling changes.
+- #129 at `638ce2490196fb06acf0e6bead8d4ae29f81d9d9` was rechecked in an
+  isolated exact-head checkout: 75 config/sizing tests and 90 risk-manager tests
+  pass, as do Ruff check/format and mypy. Existing Codex PASS remains; owner
+  approval is separate. #130 retains FAIL at its unchanged head pending integration.
+- Historical #130 results were not rerun or revalidated. Claude cross-provider
+  review of this correction and owner approval of code-owned paths remain required.
+
