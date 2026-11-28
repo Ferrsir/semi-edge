@@ -1183,7 +1183,7 @@ def _cmd_forward_trend(args: argparse.Namespace) -> int:  # noqa: PLR0912, PLR09
         run.entries_blocked = f"forward test stopped on {stopped_on} (15% below start, spec)"
     summary = run.summary()
     stop_early = stopped_on is not None
-    report = {
+    report: dict[str, Any] = {
         "strategy": "trend_v1 forward (frozen T1)",
         "labels": [
             "SIM LEDGER: no order is placed, simulated at a broker, or authorized",
