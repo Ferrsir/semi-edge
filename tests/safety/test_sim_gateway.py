@@ -35,7 +35,7 @@ def _k(k):
 
 def _gw(model="unrestricted", slip=0.0, cash=5000.0):
     clock = FrozenClock(_k(1))
-    gw = SimGateway(cash, model, slip, parse_client_order_id, CAL, clock)
+    gw = SimGateway(cash, model, slip, parse_client_order_id, CAL, clock, NS)
     return gw, clock
 
 
@@ -239,3 +239,84 @@ def test_slippage_counts_against_affordability(model):
     gw.on_bar(_k(1), {"NVDA": _bar(100.0)})  # 10 x 100.10 = $1,001 > $1,000
     assert gw.lookup_order(sent.client_order_id).status is BrokerOrderStatus.REJECTED
     assert gw.cash == pytest.approx(1000.0)
+
+
+# ------------------------------------------------- F-184..F-187 (Codex review of #164)
+
+
+def test_unsupported_order_shapes_are_rejected_not_filled_as_market():
+    gw, _ = _gw()
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0)})
+    limit = OrderRequest(_cid("entry"), "NVDA", OrderSide.BUY, 1, "limit", "day", limit_price=90.0)
+    with pytest.raises(OrderRejected, match="SIM supports"):
+        gw.send_order(limit)
+    for tif in ("opg", "gtc"):
+        req = OrderRequest(_cid("entry", attempt=2), "NVDA", OrderSide.BUY, 1, "market", tif)
+        with pytest.raises(OrderRejected, match="SIM supports"):
+            gw.send_order(req)
+    assert gw.list_orders(status="all", after=None) == ()
+
+
+def test_open_day_orders_expire_when_the_next_session_starts():
+    gw, _ = _gw()
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0)})
+    sent = gw.send_order(_buy())
+    gw.start_session(DAY)  # same session: nothing expires
+    assert gw.lookup_order(sent.client_order_id).status is BrokerOrderStatus.ACCEPTED
+    gw.start_session(CAL.next_session(DAY))
+    order = gw.lookup_order(sent.client_order_id)
+    assert (order.status, order.filled_qty) == (BrokerOrderStatus.EXPIRED, 0)
+    assert gw.get_account_snapshot().buying_power == pytest.approx(5000.0)  # reservation freed
+
+
+def test_ids_from_another_namespace_are_refused():
+    gw, _ = _gw()
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0)})
+    foreign = make_client_order_id(namespace("foreign-store"), "entry", DAY, "NVDA", 1)
+    with pytest.raises(OrderRejected, match="namespace"):
+        gw.send_order(OrderRequest(foreign, "NVDA", OrderSide.BUY, 1, "market", "day"))
+
+
+def test_settlement_happens_once_per_new_session_and_never_backwards():
+    gw, _ = _entered(model="cash")
+    gw.start_session(DAY)
+    gw.send_order(OrderRequest(_cid("flatten"), "NVDA", OrderSide.SELL, 10, "market", "day"))
+    gw.on_bar(_k(2), {"NVDA": _bar(100.0)})
+    gw.start_session(DAY)  # repeated: proceeds stay unsettled
+    assert (gw.cash, gw.unsettled) == (4000.0, 1000.0)
+    with pytest.raises(ValueError, match="session"):
+        gw.start_session(date(2026, 2, 27))  # backwards
+    with pytest.raises(ValueError, match="session"):
+        gw.start_session(date(2026, 3, 7))  # a Saturday
+    gw.start_session(CAL.next_session(DAY))
+    assert (gw.cash, gw.unsettled) == (5000.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        SimBar(float("nan"), 100.0, 100.0, 100.0, 1000.0),
+        SimBar(100.0, 99.0, 98.0, 100.0, 1000.0),  # high below the close
+        SimBar(100.0, 101.0, 102.0, 100.0, 1000.0),  # low above the high
+        SimBar(-1.0, 1.0, -2.0, 0.5, 1000.0),
+        SimBar(100.0, 100.0, 100.0, 100.0, -5.0),
+        SimBar(100.0, 100.0, 100.0, 100.0, float("inf")),
+    ],
+)
+def test_an_invalid_bar_is_refused_and_changes_nothing(bad):
+    gw, _ = _gw()
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0)})
+    sent = gw.send_order(_buy(1))
+    before = (gw.cash, gw.get_positions(), gw.lookup_order(sent.client_order_id).status)
+    with pytest.raises(ValueError, match="bar"):
+        gw.on_bar(_k(1), {"NVDA": bad, "AMD": _bar(50.0)})
+    assert (gw.cash, gw.get_positions(), gw.lookup_order(sent.client_order_id).status) == before
+    gw.on_bar(_k(1), {"NVDA": _bar(100.0)})  # the cursor did not move: k(1) is still next
+    assert gw.lookup_order(sent.client_order_id).status is BrokerOrderStatus.FILLED
+
+
+def test_a_naive_bar_time_is_refused():
+    gw, _ = _gw()
+    naive = datetime(2026, 3, 2, 14, 30)  # noqa: DTZ001 - the naive time is the input under test
+    with pytest.raises(ValueError, match="bar"):
+        gw.on_bar(naive, {"NVDA": _bar(100.0)})

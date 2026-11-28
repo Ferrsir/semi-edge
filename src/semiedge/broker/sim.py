@@ -20,6 +20,12 @@ the cash. At the fill the cost is checked again at the actual price including sl
 cash no longer covers (after a gap, or because of slippage) is ``REJECTED`` with no fill and no
 change to cash or positions. There are no partial fills. Buys filling on the same bar are checked
 in the order they were sent.
+
+The SIM refuses what it cannot simulate faithfully (F-184): it accepts simple market orders and
+OCO protection, both with ``day`` time in force, and expires open ``day`` orders when the next
+session starts. It accepts only client order IDs from its own namespace (F-185), settles sale
+proceeds once per new session and refuses a repeated-backward or non-session date (F-186), and
+validates every bar before changing any state (F-187).
 """
 
 from __future__ import annotations
@@ -86,6 +92,7 @@ class SimGateway:
     parse_client_order_id: Callable[[str], object | None]
     calendar: TradingCalendar
     clock: Clock
+    namespace: str  # the only client-order-ID namespace this gateway accepts (F-185)
     cash: float = field(init=False)
     unsettled: float = field(init=False, default=0.0)
     last_equity: float = field(init=False)
@@ -96,6 +103,7 @@ class SimGateway:
     _bar: datetime | None = field(init=False, default=None)
     _bars: Mapping[str, SimBar] = field(init=False, default_factory=dict)
     _seq: int = field(init=False, default=0)
+    _current_day: date | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
         if not (math.isfinite(self.starting_cash) and self.starting_cash > 0):
@@ -110,16 +118,35 @@ class SimGateway:
     # ------------------------------------------------------------------ feed
 
     def start_session(self, session: date) -> None:
-        """T+1: the previous session's sale proceeds settle before ``session``'s open."""
-        del session  # recorded by the caller; settlement does not depend on which session
+        """T+1: the previous session's sale proceeds settle before ``session``'s open.
+
+        A repeated call for the current session does nothing; an earlier date or a date that is
+        not a trading session raises (F-186). Open ``day`` orders expire when a new session starts.
+        """
+        if not self.calendar.is_session(session):
+            raise ValueError("start_session needs a trading session")
+        if self._current_day is not None:
+            if session == self._current_day:
+                return
+            if session < self._current_day:
+                raise ValueError("start_session cannot go back to an earlier session")
+            now = self.clock.now()
+            for order in self._live(lambda o: o.ask.time_in_force == "day"):
+                order.status = BrokerOrderStatus.EXPIRED
+                order.updated_at = now
+        self._current_day = session
         self.cash += self.unsettled
         self.unsettled = 0.0
         self.last_equity = self._equity()
 
     def on_bar(self, bar_start: datetime, bars: Mapping[str, SimBar]) -> None:
         """Process one completed 5-minute bar for every symbol that has it."""
+        if bar_start.tzinfo is None or bar_start.utcoffset() is None:
+            raise ValueError("bar time must be timezone-aware")
         if self._bar is not None and bar_start <= self._bar:
             raise ValueError("bars must arrive in time order")
+        for incoming in bars.values():  # F-187: validate everything before any state changes
+            _check_bar(incoming)
         self._bar, self._bars = bar_start, bars
         slip = self.slippage_bps / 10_000.0
         for order in self._live(lambda o: o.ask.order_class == "simple"):
@@ -139,8 +166,20 @@ class SimGateway:
     # ------------------------------------------------------------------ BrokerGateway
 
     def send_order(self, req: OrderRequest) -> BrokerOrder:
-        if self.parse_client_order_id(req.client_order_id) is None:
+        parsed = self.parse_client_order_id(req.client_order_id)
+        if parsed is None:
             raise OrderRejected("client_order_id is not ours", duplicate_client_order_id=False)
+        if getattr(parsed, "namespace", None) != self.namespace:
+            raise OrderRejected(
+                "client_order_id is from another namespace", duplicate_client_order_id=False
+            )
+        if req.time_in_force != "day" or (
+            req.order_class == "simple" and req.order_type != "market"
+        ):
+            raise OrderRejected(
+                "SIM supports simple market orders and OCO protection, time in force day",
+                duplicate_client_order_id=False,
+            )
         if req.client_order_id in self._orders:
             raise OrderRejected("client_order_id must be unique", duplicate_client_order_id=True)
         reserve = 0.0
@@ -298,7 +337,7 @@ class SimGateway:
         req = order.ask
         qty = req.qty
         if req.side is OrderSide.BUY:
-            if qty * price > self.cash:  # F-183: never fill into negative cash, never part-fill
+            if not qty * price <= self.cash:  # F-183/F-187: no negative cash, no NaN, no part-fill
                 order.status = BrokerOrderStatus.REJECTED
                 order.updated_at = self.clock.now()
                 return
@@ -354,6 +393,17 @@ class SimGateway:
             submitted_at=order.submitted_at,
             updated_at=order.updated_at or order.submitted_at,
         )
+
+
+def _check_bar(bar: SimBar) -> None:
+    o, h, lo, c, v = bar.o, bar.h, bar.lo, bar.c, bar.v
+    prices = (o, h, lo, c)
+    if not all(isinstance(x, int | float) and math.isfinite(x) and x > 0 for x in prices):
+        raise ValueError("bar prices must be finite and positive")
+    if not (lo <= min(o, c) and h >= max(o, c)):
+        raise ValueError("bar high/low must contain open and close")
+    if not (isinstance(v, int | float) and math.isfinite(v) and v >= 0):
+        raise ValueError("bar volume must be finite and non-negative")
 
 
 __all__ = ["SimAccountModel", "SimBar", "SimGateway"]
