@@ -80,10 +80,11 @@ Full numbers at 5, 10 and 20 bps:
 
 ## Re-run on a second cache (2026-11-28): the selection is not reproducible
 
-After the F-226..F-228 fixes the development screen was run again on the owner's other PC,
-whose U16 and benchmark cache was fetched separately on 2026-11-14 (02:48 and 04:13 UTC; the
-published run used the later fetch on the first PC) and whose 64 added symbols were fetched on
-2026-11-28 with the commands above. The same command was run with the pre-fix engine (`e780368`)
+After the F-226..F-228 fixes the development screen was run again on a different local cache:
+U16 and benchmark files written 2026-11-14 at 02:48 (5-minute) and 04:13 UTC (daily), and the 64
+added symbols fetched 2026-11-28 with the commands above. The published run's cache is not
+available here and the published document records only its fetch dates, so the two caches cannot
+be compared file by file. The same command was run with the pre-fix engine (`e780368`)
 and the fixed engine (`87ff638`):
 
 `semiedge backtest-skill-follow --period development`
