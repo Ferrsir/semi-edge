@@ -704,6 +704,79 @@ Scope-only PASS on F-180 or new signals does not clear this whole-PR blocker.
 
 Next finding ID: **F-189**.
 
+## Recovery audit, 2026-11-28 (Claude lead; Codex `codex exec --sandbox read-only` reviews)
+
+Reviews of local branches `integration/f179-stack` at `ea13c96` (PR #182 plus a merge of #152 plus
+swing fill-risk tests) and `feature/recovery-audit` at `ed56605`. F-190..F-194 and F-203..F-210 were reserved
+for these reviews and not used; the next free ID is F-211.
+
+### F-189 — daily engine fills approved shares without an actual-risk cap (P1, OPEN, Codex)
+
+`src/semiedge/backtest/engine.py:open_session` fills `approved_shares` at the slipped open and
+checks only cash. Reproduced with `tests/backtest_fixtures.py` (`scenario`, one bar
+16/16.5/15/16): 10 shares at $16 with a $9.50 stop, $65 of entry-to-stop risk against a $25
+budget. This follows `phase2-4-interfaces.md` §3.2 step 3 (an `opg` market order cannot be
+withdrawn), so the fix is the F-200 spec amendment plus the matching engine change, not a recap
+at the fill. Only the retired momentum_v1 uses this engine.
+
+### F-200 — replay actual-fill caps model an order that cannot be placed (P2, OPEN, Claude)
+
+The #152 and #158 caps (and `swing.py`) shrink the quantity after the fill price is known. A
+market order cannot do that, so the replays downsize after gap-ups and keep size after gap-downs
+in a way no broker order reproduces. Proposed replacement execution model (not an equivalent, see
+F-202): send the reserved quantity as a limit at `stop + budget / qty` (capped by the position
+limit), filled at the open only, expiring unfilled after the open bar. Where the resized replay
+buys 3 of 10 shares after a gap, this order buys none. It needs an amendment to §3.2 and §6.3,
+engine changes, and new replay results before any economic conclusion carries over; the replay
+caps stay until then because they keep risk inside the budget.
+
+### F-201 — lead-lag eligibility depended on future bars (P1, FIXED before data, Codex)
+
+Requiring bars through `t+3+h` before accepting a signal let a missing future bar change the
+decision at t. Signals now need data up to t only; unscorable outcomes are kept, reported, and
+gated at 5% per test and block.
+
+### F-202 — F-200's limit order was called an executable equivalent (P2, FIXED, Codex)
+
+It is a different execution model (10 reserved shares, $9.50 stop, $25 budget: limit $12; at a $16
+open it buys none where the resized replay buys 3). Reworded as a proposed replacement with fill
+and expiry rules that needs new replay results.
+
+### F-195 — recovery record overstated some verified evidence (P2, FIXED before merge, Codex)
+
+`intraday._grid` (intraday_v1) does not mask zero-volume bars, so "every engine is guarded" was
+wrong; dip_v1's holdout PASS also needed a positive $5,000 run, which predated the F-180 cap; D4
+was not the only positive skill rule. Fixed in the audit and registry; dip_v1's holdout portfolio
+was re-run with the cap (+$143, +2.86%, PASS stands) and the raw outputs committed in
+`docs/recovery/evidence/2026-11-28.md`.
+
+### F-196 — Stage B regression not uniquely defined (P1, FIXED before data, Codex)
+
+Controls could be read as covering the outcome window, the residual outcome was unspecified, and
+an "ex-target" sector factor put A in B's factor and B in A's. The plan now gives equations and
+timestamp bounds, excludes both stocks of a pair from its factor, drops the sector control when
+the sector is the predictor, and fixes refusal rules for short history and singular designs.
+
+### F-197 — selection procedure incomplete (P1, FIXED before data, Codex)
+
+Romano-Wolf was named without its statistic, bootstrap or failure policy; four folds were
+promised from four years; V tested up to three candidates without adjustment; the power check
+ignored within-day dependence. The plan now specifies the studentised one-sided statistic,
+synchronous day resampling with a fixed seed, the stepdown, three folds, Holm across V
+candidates and a day-block standard error.
+
+### F-198 — timing, cost and gate definitions left open (P2, FIXED before data, Codex)
+
+Late signals could end after 16:00, the exit price and cost equation were ambiguous, and "best
+days", missing outcomes and ties were undefined. All are now fixed in the plan.
+
+### F-199 — later confirmation not protected (P2, FIXED before data, Codex)
+
+Historical minute bars were called untouched, the U80 intraday exposure was omitted, and H2-H4
+could be specified after seeing H1 outputs and then reuse V. The plan now inventories exposure by
+symbol, frequency and dates, labels D and V as examined periods at a new resolution, ties H2-H4's
+use of V to commit timing, and fixes the forward test's duration and pass rule.
+
 ## F-179 / P1: actual-fill risk sizing correction (#146)
 
 - Reproduced on #130 exact head `901936cf40bab7b92b86b7f8809c77e3065067b3`
