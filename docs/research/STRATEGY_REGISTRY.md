@@ -1,0 +1,170 @@
+# Strategy registry
+
+Every strategy SEMI-EDGE has specified, in the order it was specified. Entries are never deleted.
+A strategy that fails keeps its entry, its spec and its results document.
+
+Statuses: `PROPOSED`, `IN DEVELOPMENT`, `FAILED`, `RESEARCH LEAD`, `HISTORICALLY VALIDATED`,
+`FORWARD TESTING`, `PAPER CANDIDATE`, `RETIRED`. No strategy may be marked validated on in-sample
+results alone.
+
+**Current state (2026-11-28): no strategy clears all of its required tests, and none is approved
+for SIM or paper trading.** dip_v1 passed its own holdout and then failed its replication.
+
+Conventions for every entry below:
+
+- Data is Alpaca SIP, split-adjusted, from the local cache (daily 2016-01-04..2026-11-13, 5-minute
+  2024-11-13..2026-11-13). Universes are current lists, so every result is survivorship-biased.
+  Backtests apply no earnings blackout and use price returns only.
+- R is the trade result divided by the risk planned at the signal. Costs are per side.
+- "Trades" and "mean R" come from the one-share signal study unless the entry says "$5,000 run",
+  which is the portfolio replay with the `5k` risk profile.
+- Numbers are copied from the results documents and `BOARD.md`; each entry names the command
+  that reproduces them. Entries marked *(stack)* have their spec, engine and results on an open
+  PR that is not yet on `main` (see `docs/recovery/PROJECT_RECOVERY_AUDIT.md` §2).
+- Some dollar results were computed before the actual-fill risk caps (F-179, F-180). The affected
+  figures are flagged. Signal-study R does not depend on position size. The one verdict that also
+  needed a $5,000 result (dip_v1's holdout) was re-run with the cap and still passes; the other
+  failures happened at signal-study gates.
+
+## Summary
+
+| Strategy | Horizon | Author | Status | Decisive result |
+|---|---|---|---|---|
+| momentum_v1 | daily swing | claude | RETIRED | Replaced by the day-trading decision (ADR-010); never had a pre-registered test |
+| intraday_v1 | same day, 5-min | claude | FAILED | All nine $5,000 runs lose about 5% and halt |
+| dip_v1 | 1-3 days | claude | FAILED | Passed its own holdout, failed the replication on unseen symbols |
+| intraday_dip_v1 | same day, 5-min | claude | FAILED | Development, no variant qualifies |
+| gap_reversal_v1 | same day, 5-min | claude | FAILED | Development, no variant qualifies |
+| orb_inplay_v1 | same day, 5-min | claude | FAILED | Development, no variant qualifies |
+| closing_momentum_v1 | same day, 5-min | codex | RETIRED | Spec closed unrun, superseded by v2 |
+| closing_momentum_v2 | same day, 5-min | claude | FAILED | Development, all intervals below zero |
+| skill_follow_v1 | same day to 3 days | claude | FAILED | 0 of 38 candidate-universe pairs qualify |
+| swing_v1 (R3) | multi-day | claude | FAILED | Failed on 60 unseen non-tech stocks and on 60 unseen growth stocks |
+| trend_v1 (T1, T2) | multi-week | claude | FAILED | Both fail on 60 unseen non-tech stocks |
+
+## Entries
+
+### momentum_v1
+
+- Hypothesis: daily cross-sectional momentum in semiconductors (`docs/specifications/momentum_v1.md`).
+- Status: RETIRED (2026-11-14, ADR-010, owner decision to build a day-trading system).
+- Result: one swing backtest, +3.4% (`semiedge backtest --source cache --start 2023-06-01 --end
+  2026-11-13`). No pre-registered gate, no holdout, no baseline comparison. It is not evidence of
+  an edge.
+
+### intraday_v1
+
+- Hypothesis: three long-only 5-minute setups (opening-range breakout to 11:30, prior-day-high
+  breakout to 15:30, VWAP pullback 10:30-15:00), flat by 15:55 (`docs/specifications/intraday_v1.md`).
+- Sample: 2024-12-16..2026-11-13, 16 semis. Costs 10, 20 and 30 bps. Three account models.
+- Result, corrected for F-179 on 2026-11-28 (`semiedge backtest-intraday --start 2024-12-16 --end
+  2026-11-13 --equity 5000 --risk-profile 5k`, report `2026-11-28-5k-ea13c96-f179`): 33 to 157
+  trades per run, expectancy -0.39R to -1.12R, net -4.6% to -5.3%, every run hits the 5% drawdown
+  halt. Before the correction the board reported the same range; five runs moved by at most $4.63.
+- Status: FAILED. Decision: no edge at any tested cost.
+
+### dip_v1 *(stack: #135, #178)*
+
+- Hypothesis: buy semis on a short-term oversold close (S1: RSI(2) < 10) in an uptrend, hold up
+  to 3 sessions (`docs/specifications/dip_v1.md`, revision 1.1, ADR-012).
+- Development 2016-04-01..2024-12-31 on U16 at 20 bps: S1 +0.008R over 865 trades (95% CI
+  -0.032..+0.049), baseline -0.039R; S1 selected. +0.046R at 10 bps.
+- Holdout 2025-01-02..2026-11-13, run once: S1 +0.027R over 158 trades (CI -0.063..+0.116) vs
+  baseline -0.018R. The gate also needed a positive $5,000 net at 20 bps: +$181 (+3.6%) as first
+  reported, +$143 (+2.86%) with max drawdown -6.20% after the F-180 cap (re-run 2026-11-28 on
+  data already read, `docs/recovery/evidence/2026-11-28.md`), halted 2026-10-14 either way. SMH
+  +99% over the same period. PASS.
+- Replication (`docs/specifications/dip_v1_replication.md`, `603958c`) on 64 symbols no earlier
+  test read: 2016-2024 at 20 bps -0.019R over 3050 trades (FAIL; +0.021R at 10 bps); 2025-2026
+  +0.084R over 664 (PASS); U80 $5,000 run at 20 bps -$103 with a halt (FAIL; +$439 at 10 bps).
+- Void run kept on record: the first development run selected S1 on +0.70R from three SMCI trades
+  on frozen delisting bars.
+- Status: FAILED (replication). The dip condition beat its baseline in all four samples and is
+  positive at 10 bps in all four, so the open question is real trading cost. Hypothesis H4 in
+  `docs/research/LEAD_LAG_RESEARCH_PLAN.md` carries it forward as a new, separately registered test.
+
+### intraday_dip_v1 *(stack: #139)*
+
+- Hypothesis: same-day dip-buying on 5-minute bars (ADR-013).
+- Development 2024-12-16..2025-12-31 at 20 bps: V1 -0.69R over 861, V2 -0.79R over 1461,
+  baseline -0.88R (`semiedge backtest-intraday-dip --period development --equity 5000
+  --risk-profile 5k`). Diagnostic at 0 bps: V1 -0.06R, V2 +0.01R, intervals include zero.
+- Status: FAILED. Holdout (2026-01-02..2026-11-13) unused.
+
+### gap_reversal_v1 *(stack: #144)*
+
+- Hypothesis: buy a gap down of at least 1 daily ATR after a reclaim of VWAP (G1) or of the
+  15-minute high (G2); half-gap target, day's-low stop, flat by 15:55 (ADR-014). The idea came
+  from inspecting 2026-10-26..2026-11-13, which is excluded from both periods.
+- Development 2024-12-16..2025-12-31 at 20 bps: G1 -0.249R over 83 (CI -0.504..+0.019), G2
+  -0.060R over 37 (CI -0.269..+0.140), baseline -0.608R (`semiedge backtest-gap-reversal --period
+  development --equity 5000 --risk-profile 5k`). $5,000 run G1 -$207 (halted), G2 -$22; these
+  predate the F-180 cap.
+- Status: FAILED. Holdout unused.
+
+### orb_inplay_v1 *(stack: #160)*
+
+- Hypothesis: 5-minute opening-range breakout in stocks in play, after Zarattini, Barbon and Aziz
+  (2024), long-only (ADR-015).
+- Development 2026-01-02..2026-06-30 at 10 bps: O1 -0.22R over 434, O2 -0.03R over 434, baseline
+  -0.31R (`semiedge backtest-orb-inplay --period development --equity 5000 --risk-profile 5k`).
+- Status: FAILED. Holdout (2026-07-01..2026-10-23) unused.
+
+### closing_momentum_v1
+
+- Hypothesis: first-half-hour return continues into the close (Codex, #149, PR #150).
+- Status: RETIRED without a run. Claude review found F-181 (a one-bar stop dominated by costs) and
+  F-182 (periods inconsistent with ADR-015). v2 applied both fixes.
+
+### closing_momentum_v2 *(stack: #170)*
+
+- Development 2026-01-02..2026-06-30 at 10 bps: M1 -0.177R over 847, M2 -0.174R over 527,
+  baseline -0.114R; every interval below zero, also at 5 bps (`semiedge backtest-closing-momentum
+  --period development --equity 5000 --risk-profile 5k`).
+- Status: FAILED. Holdout unused. After this sixth same-day failure the lead stopped searching the
+  same 5-minute bars, because further tests on them would be data mining.
+
+### skill_follow_v1 *(stack: #178)*
+
+- Hypothesis: 19 rules re-implemented from the `day-trader-skill` documentation plus the owner's
+  sector-follow idea, on U16 and on U80 (U16 plus 64 tech names), ADR-017. The sector-follow rules
+  were B1 (laggard) and B2 (leader): at 10:00, if the sector index is up at least 0.5% from the
+  prior close, buy stocks below (B1) or above (B2) the index return, hold to 15:55, stop 0.5 ATR.
+- Development 2024-12-16..2026-06-30 at 10 bps (`semiedge backtest-skill-follow --period
+  development`): no pair qualifies. Skill ORB -0.228R over 3629 (U16), -0.218R over 17480 (U80);
+  B1 -0.035R, B2 -0.057R on U16. Some rules had positive development means without meeting
+  every gate, among them A4 (ORB after oversold) on U16, +0.525R over 74; D4 (oversold) on U80,
+  +0.070R over 1026, but -0.013R on 2016-2024; and the three-session follow rules S6 and S7 on U80,
+  +0.060R and +0.067R, both negative on 2016-2024.
+- Status: FAILED. Holdout unused. The lead-lag plan states how its hypotheses differ from B1/B2.
+
+### swing_v1 *(stack: #182)*
+
+- Hypothesis: three dip rules and two trend rules on daily bars, any holding period, with Monte
+  Carlo gates (ADR-018).
+- Development U80 2016-04-01..2024-12-31 at 10 bps (`semiedge backtest-swing --sample development
+  --equity 5000 --risk-profile 5k`): R3 (three down closes in an uptrend) selected, +0.026R over
+  7321 (CI +0.016..+0.037), edge over baseline +0.024R, $5,000 +25.1%, max drawdown -14.4%, 91.7%
+  of account paths positive. QQQ buy-and-hold +363% over the period.
+- Confirmation, run once each: U80 holdout 2025-01-02..2026-10-23 +0.034R over 1956, +10.6%, max
+  drawdown -3.8% (PASS); X60 non-tech -0.010R over 6673, -7.3% (FAIL); Y60 growth
+  (`docs/specifications/swing_v1_y60.md`) +0.010R over 5236, +0.7%, 54.5% of paths positive (FAIL).
+- Status: FAILED. The dip rules are closed as a swing family.
+
+### trend_v1 *(stack: #182)*
+
+- Hypothesis: T1 weekly rotation into the three highest-momentum stocks, T2 100-day closing high,
+  each against a random-entry null (`docs/specifications/trend_v1.md`, `9c3d307`).
+- T1: U80 holdout +0.903R over 58, edge over null +0.529R (CI -0.128..+1.335), $5,000 +13.9%;
+  X60 edge -0.111R (FAIL); Y60 edge +0.301R (CI +0.056..+0.614), +88.3%.
+- T2: U80 holdout edge +0.175R (CI -0.097..+0.489); X60 edge -0.092R (FAIL); Y60 edge +0.207R.
+- Status: FAILED (both fail on X60). T1's account was positive on every sample, with 10-29% of the
+  account invested; it behaves like market exposure with a trend filter and earned a fraction of
+  the index. A forward SIM ledger for frozen T1 exists (`semiedge forward-trend`,
+  `docs/specifications/trend_v1_forward.md`); running it needs an owner decision, and it would be a
+  record of a failed rule, not a forward test of a validated one.
+
+## Proposed
+
+The lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`) adds H1 to H4 as `PROPOSED`.
+None has data, an engine or a result yet.
