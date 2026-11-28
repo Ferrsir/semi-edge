@@ -84,19 +84,25 @@ early close).
 2. **Sector factor, ordered pair (A, B).** `S_AB(m)` is the equal-weight mean of `r` over the 14
    stocks other than A and B with a bar at m (at least 10 required, else missing). Excluding both
    stocks keeps A and B out of each other's factor.
-3. **Sector factor as leader of B.** `S_B(m)` is the same mean over the 15 stocks other than B. In
-   these tests the sector is the predictor, so the sector control is dropped and QQQ is the only
-   factor. The same holds for SMH as leader of B, which is reported separately because SMH holds B.
-4. **Residual return.** For a stock X in the context of pair (A, B),
-   `e_X(m) = r_X(m) - a_X - bQ_X * r_QQQ(m) - bS_X * S_AB(m)` (sector term dropped for sector-leader
-   tests). `a, bQ, bS` are OLS estimates, with an intercept, on every complete minute m >= 1 of the
-   previous 20 sessions. A day is skipped for that pair, and counted, if fewer than 15 of those
-   sessions are complete or the design matrix has a condition number above 1e8.
-5. **Window sums.** `W_X(t, k) = sum of e_X(j) for j = t-k+1..t`, and likewise `WQ(t, k)` and
-   `WS(t, k)` for the raw QQQ and sector returns over the same past minutes.
-6. **Standardised signal.** `z_A(t, k) = W_A(t, k) / sd`, where `sd` is the standard deviation of
-   `W_A(j, k)` over every bar j in the same 30-minute bucket as t in the previous 20 sessions.
-   At least 100 such values are required, else there is no signal at t.
+3. **Sector factor as leader of B.** `S_B(m)` is the same mean over the 15 stocks other than B (at
+   least 11 required). In these tests the sector is the predictor, so no sector factor enters the
+   residuals or controls and QQQ is the only factor. SMH as leader of B works the same way with
+   `r_SMH(m)` in place of `S_B(m)`; it is reported separately because SMH holds B.
+4. **Residual return.** Stock-pair tests: for X in {A, B},
+   `e_X(m) = r_X(m) - a_X - bQ_X * r_QQQ(m) - bS_X * S_AB(m)`. Sector-leader tests: the leader's
+   residual is `e_L(m) = L(m) - a_L - bQ_L * r_QQQ(m)` with `L = S_B` or `r_SMH`, and the target's is
+   `e_B(m) = r_B(m) - a_B - bQ_B * r_QQQ(m)`. All coefficients are OLS estimates, with an intercept,
+   on every complete minute m >= 1 of the previous 20 sessions, refreshed each day. A day is skipped
+   for that test, and counted, if fewer than 15 of those sessions are complete or the design matrix
+   has a condition number above 1e8.
+5. **Window sums.** `W_X(t, k) = sum of e_X(j) for j = t-k+1..t` for X in {A, B} (A is the leader
+   L in sector-leader tests), and likewise `WQ(t, k)` and `WS(t, k)` for the raw QQQ return and the
+   raw sector factor `S_AB` over the same past minutes.
+6. **Standardised signal.** `z_X(t, k) = W_X(t, k) / sd_X`, where `sd_X` is the standard deviation
+   of `W_X(j, k)` over every bar j in the same 30-minute bucket as t in the previous 20 sessions.
+   At least 100 such values are required, else there is no signal at t. Buckets are counted from
+   the open: bucket `floor(t / 30)`, so a full session has 13 (09:30-10:00 is bucket 0, 15:30-16:00
+   is bucket 12) and an early close has fewer.
 7. **Decision time.** Bar t is complete at open + t + 1 min. The decision uses only bars up to and
    including t, plus betas and scales from earlier sessions.
 8. **Fill and exit.** Primary: entry at `O_B(t+2)` and exit at `O_B(t+2+h)`, which allows up to a
@@ -104,8 +110,15 @@ early close).
    `O_B(t+1)`, exit `O_B(t+1+h)`. Delayed sensitivity: entry `O_B(t+3)`, exit `O_B(t+3+h)`. The
    horizon h is the same in all three.
 9. **Eligible decisions.** `t >= 5` and `t + 3 + h <= M - 1`, so the delayed exit bar exists for
-   every horizon tested, including on early closes. Decisions also need every bar of A and B in
-   `[t-k+1, t+3+h]` to be present; otherwise the decision is dropped and counted by reason.
+   every horizon tested, including on early closes. This bound comes from the calendar, not from
+   the data. A signal at t needs only data up to t: every bar of A and B in `[t-k+1, t]`, the QQQ
+   and sector bars in the same window, and the betas and scales of definitions 4 and 6.
+10. **Scoring.** An outcome is scorable if the open bars it uses (B's, and for `y` also QQQ's and
+    the factor stocks') at the entry and exit of definition 8 are present. A signal with an
+    unscorable outcome stays in the signal record, marked unscorable, and is left out of the
+    statistics. In each block, if more than 5% of a test's signals are unscorable, that test fails
+    in that block, and the report gives the share for every test. Missing future bars therefore
+    never change which signals exist.
 
 ## Stage A: structure (Discovery only, descriptive)
 
@@ -130,12 +143,14 @@ Model for each test, over every eligible decision bar t in D:
 
 `y = c + beta * z_A(t, k) + g1 * z_B(t, k) + g2 * WQ(t, k) + g3 * WS(t, k) + bucket dummies + u`
 
-where `y = ln(O_B(t+2+h) / O_B(t+2)) - bQ_B * ln(O_QQQ(t+2+h) / O_QQQ(t+2)) -
-bS_B * (mean over the factor's stocks of ln(O(t+2+h) / O(t+2)))`, with B's betas from definition 4.
-Every regressor is known at decision time; `y` is the residual return over the trade. The `g3`
-term is dropped for sector-leader tests. Bucket dummies are the twelve 30-minute buckets less one.
-A test with fewer than 500 observations or a singular design is recorded as failed and stays in
-the family as not rejected.
+where `y` is B's residual return over the trade. Stock-pair tests:
+`y = ln(O_B(t+2+h) / O_B(t+2)) - bQ_B * ln(O_QQQ(t+2+h) / O_QQQ(t+2)) - bS_B * F`, with `F` the mean
+over the 14 factor stocks of `ln(O(t+2+h) / O(t+2))` and B's betas from definition 4. Sector-leader
+tests: `y = ln(O_B(t+2+h) / O_B(t+2)) - bQ_B * ln(O_QQQ(t+2+h) / O_QQQ(t+2))` with B's QQQ-only
+beta, and the `g3` term is dropped. Every regressor is known at decision time. Bucket dummies are
+the 13 buckets of definition 6 less one (bucket 0 is the reference). A test with fewer than 500
+scorable observations or a singular design is recorded as failed and stays in the family as not
+rejected.
 
 Inference and multiple testing:
 
@@ -144,7 +159,9 @@ Inference and multiple testing:
 - Bootstrap: 1,000 resamples of whole days drawn with replacement from D, the same days for all
   1,632 tests in a resample (so cross-stock dependence within a day is kept), seed 20261128. Each
   resample refits every test and computes the null-centred statistic
-  `T* = (beta* - beta_hat) / se*`. A test that fails in a resample contributes minus infinity.
+  `T* = (beta* - beta_hat) / se*`. A test whose refit fails in a resample contributes plus
+  infinity to that resample's maximum, which raises the critical value and can only make
+  rejection harder. A test that fails to fit on D itself is not rejected.
 - Romano-Wolf stepdown at 5% family-wise error: order the tests by T; at each step take the 95th
   percentile of the resample maxima of T* over the tests not yet rejected; reject every remaining
   test whose T exceeds it; repeat until a step rejects nothing.
@@ -159,7 +176,9 @@ For each relation that passes B, with its k and h:
 
 - **Events.** Long event at t: `z_A(t, k) >= 3` and `|z_B(t, k)| < 1`. Short event: `z_A <= -3`
   and `|z_B| < 1`, recorded descriptively only; a tradable candidate is long-only under the risk
-  policy. After an event the next one for the same ordered pair is no earlier than t + 30.
+  policy. Long and short events have separate cooldowns: after a long event the next long event
+  for the same ordered pair, k and h is no earlier than t + 30, and the same holds for short
+  events. A short event never suppresses a long one.
 - **Outcome.** Raw net return of the long trade in bps:
   `10,000 * ln(exit / entry) - cost_in - cost_out`, using the fill and exit of definition 8.
 - **Cost, per side, in bps.** `cost = spread_part + 5`. When quotes are available, `spread_part`
@@ -172,8 +191,9 @@ For each relation that passes B, with its k and h:
 - **Days.** A day's net is the sum of its events' net returns. The 5 best days are the 5 with the
   highest day net.
 - **Gates**, at the decision cost:
-  - C1: the mean net return per event is above 0, with a day-block bootstrap (seed 20261128,
-    1,000 resamples) 95% lower bound above 0;
+  - C1: the mean net return per event is above 0, and its 95% lower bound is above 0. The bound
+    is the 5th percentile of the mean over 1,000 resamples of whole D days with replacement (seed
+    20261128), each resample's mean taken over every event on the drawn days;
   - C2: the mean net return is above 0 after removing every event on the 5 best days;
   - C3: at least 300 events on at least 60 distinct days;
   - C4: total net is positive and the 5 best days hold at most 25% of it;
@@ -187,14 +207,18 @@ For each relation that passes B, with its k and h:
 
 ## Selection and Stage V
 
-At most three candidates (relation, k, h) go to V: those passing every C gate, ranked by the C1
-lower bound, then by event count, then by the relation's name. The list and every parameter are
+At most three candidates go to V. A candidate is a tuple (relation, k, h) that passes every C
+gate. Tuples are ordered by C1 lower bound (higher first), then event count (higher first), then
+relation name, k and h (ascending). Each relation contributes at most its first tuple in that
+order, and the first three relations' tuples are selected. The list and every parameter are
 committed, with the count of tests run, before V's bars are fetched.
 
 V runs once per candidate on 2023-01-03..2024-11-12 with the rules unchanged:
 
-- V1: mean net at the decision cost above 0, one-sided day-block bootstrap p-value adjusted by
-  Holm across the selected candidates, below 0.05;
+- V1: mean net at the decision cost above 0, and Holm-adjusted p-value below 0.05 across the
+  selected candidates. For a candidate with V mean `m`, draw 1,000 resamples of whole V days with
+  replacement (seed 20261128), take each resample's mean `m*` over its events, and set
+  `p = (1 + #{m* - m >= m}) / 1,001`, the one-sided p-value of the null-centred bootstrap;
 - V2: mean net above 0 with 10 bps per side in place of 5;
 - V3: mean net above 0 without the 5 best days;
 - V4: at least 100 events.
@@ -270,4 +294,8 @@ results are read, otherwise only on F.
 - 2026-11-28: first version (`ed56605`). Revised the same day before any data was fetched, after
   Codex review F-196 to F-199: explicit equations and timestamps, pair-excluded sector factor,
   the Romano-Wolf procedure written out, three discovery folds, Holm across V candidates, fixed
-  cost and day definitions, an exposure inventory, and forward-test terms.
+  cost and day definitions, an exposure inventory, and forward-test terms (`a241ead`).
+- 2026-11-28, second revision before any data, after the Codex re-review of `a241ead`: complete
+  sector-leader equations and 13 buckets (F-196), the V1 p-value algorithm and a conservative
+  bootstrap failure rule (F-197), separate long and short cooldowns and a total order on
+  candidates (F-198), signals independent of future bars with an unscorable-outcome gate (F-201).

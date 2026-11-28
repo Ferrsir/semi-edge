@@ -105,10 +105,13 @@ paper engine would have.
 **F-200 (P2, found in this audit while checking F-189).** The replay caps from #152 and #158
 reduce the quantity after the fill price is known. A broker cannot do that with a market order,
 so the backtests model an order that cannot be placed: they shrink positions after gap-ups and
-keep them after gap-downs. The executable equivalent is a price cap: send the reserved quantity
-as a limit order at `stop + budget / qty` (and no higher than the position cap allows), which
-does not fill when the open gaps above it. The choice changes which trades happen and needs a
-spec amendment for §3.2 and §6.3 before any code. Until then the replay caps stay (they keep
+keep them after gap-downs. A proposed replacement is a price cap: send the reserved quantity as
+a limit order at `stop + budget / qty` (no higher than the position cap allows), filled at the
+open only and expiring after the open bar. It is a different execution model, not an equivalent:
+with 10 reserved shares, a $9.50 stop and a $25 budget the limit is $12, so a $16 open buys
+nothing where the resized replay buys 3 shares (Codex, F-202). It needs a spec amendment for
+§3.2 and §6.3, the engine changes, and new replay results before any economic conclusion
+carries over. Until then the replay caps stay (they keep
 risk inside the budget), `engine.py` is left as specified, and no result depends on either for a
 live decision, since no strategy has passed.
 
@@ -251,7 +254,7 @@ bot, and the dashboard shows no live strategy for that reason.
    of 15 new cases fail on `8346e7a`, full suite 2297 passed / 12 skipped) to #164 for Codex
    re-review. Then F-184..F-187, then revise #163 for F-188.
 4. Write the F-200 spec amendment (price-capped entries) and put it to the owner, since it
-   changes §3.2 and §6.3. F-189 is fixed by the same amendment.
+   changes §3.2 and §6.3. F-189 needs the same amendment plus the matching `engine.py` change.
 5. Claude reviews Codex #176 and #157.
 6. Shared placeholder-bar helper (§6).
 7. Lead-lag program, step 1 (data audit of 1-minute SIP bars) only after the plan is merged, as
