@@ -848,7 +848,7 @@ def _cmd_backtest_intraday(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _cmd_data_fetch_intraday(args: argparse.Namespace) -> int:
+def _cmd_data_fetch_intraday(args: argparse.Namespace) -> int:  # noqa: PLR0915 - one fetch, in order
     """Fetch completed 5- or 1-minute bars and replace each symbol's file (#118, #187)."""
     settings, config, _ = _load(args)
     universe = config.universe.all_symbols
@@ -900,25 +900,45 @@ def _cmd_data_fetch_intraday(args: argparse.Namespace) -> int:
             )
         except ValueError as exc:  # includes DataSchemaError; messages name symbol and times
             raise CommandError(EXIT_DATA, f"Refused to store {symbol}: {exc}") from None
+        try:
+            digest = hashlib.sha256(written.read_bytes()).hexdigest()
+        except OSError:  # F-257: the file was replaced; say so instead of leaving no record
+            raise CommandError(
+                EXIT_DATA,
+                f"Stored {symbol} but could not read it back to hash it; re-run this fetch.",
+            ) from None
         stored[symbol] = {
             "rows": len(frame),
             "first_bar": frame.index[0].isoformat(),
             "last_bar": frame.index[-1].isoformat(),
             # the file's content hash, so a run can be matched to its exact inputs (F-236)
-            "sha256": hashlib.sha256(written.read_bytes()).hexdigest(),
+            "sha256": digest,
             "path": written.relative_to(settings.data_dir.resolve()).as_posix(),
         }
-    _print_json(
-        {
-            "start": args.start.isoformat(),
-            "end": end.isoformat(),
-            "bar_minutes": args.minutes,
-            "feed": source.feed.value,
-            "adjustment": source.adjustment.value,
-            "fetched_at": now.isoformat(),
-            "symbols": stored,
-        }
-    )
+    manifest = {
+        "start": args.start.isoformat(),
+        "end": end.isoformat(),
+        "bar_minutes": args.minutes,
+        "source": source.source.value,
+        "feed": source.feed.value,
+        "adjustment": source.adjustment.value,
+        "fetched_at": now.isoformat(),
+        "symbols": stored,
+    }
+    # F-256: persist the provenance manifest beside the files it describes
+    folder = settings.data_dir / "raw" / "bars" / f"{args.minutes}min" / "manifests"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"fetch-{now.strftime('%Y%m%dT%H%M%SZ')}-{source.adjustment.value}.json"
+        target = folder / name
+        with target.open("x", encoding="utf-8") as handle:  # never overwrite a manifest
+            json.dump(manifest, handle, indent=1)
+        manifest["manifest"] = target.relative_to(settings.data_dir).as_posix()
+    except OSError:
+        raise CommandError(
+            EXIT_DATA, "Bars were stored but the fetch manifest could not be written."
+        ) from None
+    _print_json(manifest)
     return EXIT_OK
 
 

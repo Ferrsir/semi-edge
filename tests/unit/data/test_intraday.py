@@ -318,3 +318,12 @@ def test_cli_fetch_one_minute_reports_file_hashes(
     written = data_dir / row["path"]
     assert "1min" in row["path"]
     assert row["sha256"] == hashlib.sha256(written.read_bytes()).hexdigest()
+    manifest = json.loads((data_dir / out["manifest"]).read_text(encoding="utf-8"))
+    assert manifest["source"] == "alpaca"
+    assert manifest["symbols"]["NVDA"]["sha256"] == row["sha256"]
+
+
+@pytest.mark.parametrize("bad", [True, 1.0, 5.0, 2, "1"])
+def test_bar_size_must_be_a_supported_integer(bad):
+    with pytest.raises(ValueError, match="bar size"):
+        IntradayBarStore(Path("."), minutes=bad)

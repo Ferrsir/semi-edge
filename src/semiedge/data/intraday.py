@@ -40,7 +40,7 @@ SUPPORTED_MINUTES = (1, 5)
 
 
 def _minutes(minutes: int) -> int:
-    if minutes not in SUPPORTED_MINUTES:
+    if type(minutes) is not int or minutes not in SUPPORTED_MINUTES:  # F-258: not True, not 1.0
         raise ValueError(f"bar size must be one of {SUPPORTED_MINUTES} minutes")
     return minutes
 
