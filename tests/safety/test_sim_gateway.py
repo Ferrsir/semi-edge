@@ -4,6 +4,7 @@ cash settlement, account snapshot, and no Alpaca import. Hand-built bars; no net
 from __future__ import annotations
 
 import ast
+import math
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -375,3 +376,37 @@ def test_changing_the_callers_bar_mapping_later_changes_nothing():
     bars["NVDA"] = SimBar(float("nan"), float("inf"), -1.0, 0.0, -1.0)  # mutated after the call
     gw.send_order(_oco())  # checked against the entry bar, which must be the validated one
     assert {p.symbol: p.qty for p in gw.get_positions()} == {"NVDA": 10.0}
+
+
+# ------------------------------------------------- F-251..F-253 (Codex review of 1261987)
+
+
+def test_a_new_session_never_prices_protection_on_yesterdays_bar():
+    gw, clock = _entered()  # 10 NVDA bought on 2026-03-02, bar low 99.5
+    clock.advance(timedelta(days=1))
+    gw.start_session(CAL.next_session(DAY))
+    gw.send_order(_oco(stop=99.6))  # yesterday's low would hit this stop
+    assert {p.symbol: p.qty for p in gw.get_positions()} == {"NVDA": 10.0}
+
+
+def test_bars_outside_regular_hours_or_off_the_grid_are_refused():
+    gw, _ = _gw()
+    with pytest.raises(ValueError, match="regular hours"):
+        gw.on_bar(T0 - timedelta(hours=5), {"NVDA": _bar(100.0)})  # 04:30 New York
+    with pytest.raises(ValueError, match="regular hours"):
+        gw.on_bar(T0 + timedelta(minutes=2), {"NVDA": _bar(100.0)})  # off the 5-minute grid
+    with pytest.raises(ValueError, match="regular hours"):
+        gw.on_bar(T0 + timedelta(minutes=390), {"NVDA": _bar(100.0)})  # 16:00, after the close
+    gw.on_bar(T0 + timedelta(minutes=385), {"NVDA": _bar(100.0)})  # 15:55, the last bar
+
+
+def test_an_implausible_price_is_refused_before_it_can_overflow_accounting():
+    gw, _ = _entered()
+    sell = gw.send_order(OrderRequest(_cid("flatten"), "NVDA", OrderSide.SELL, 10, "market", "day"))
+    huge = 1e308
+    with pytest.raises(ValueError, match="implausibly large"):
+        gw.on_bar(_k(2), {"NVDA": SimBar(huge, huge, huge, huge, 1000.0)})
+    assert gw.lookup_order(sell.client_order_id).status is BrokerOrderStatus.ACCEPTED
+    assert {p.symbol: p.qty for p in gw.get_positions()} == {"NVDA": 10.0}
+    assert math.isfinite(gw.cash)
+    assert math.isfinite(gw.unsettled)

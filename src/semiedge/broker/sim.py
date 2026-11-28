@@ -33,7 +33,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -51,6 +51,8 @@ from semiedge.data.calendar import TradingCalendar
 from semiedge.risk.types import OrderSide
 
 _NEW_YORK = ZoneInfo("America/New_York")
+BAR = timedelta(minutes=5)  # the SIM consumes completed 5-minute bars
+MAX_PRICE = 10_000_000.0  # no US equity trades near this; keeps notionals and marks finite
 
 SimAccountModel = Literal["unrestricted", "margin_pdt", "cash"]
 _OPEN = (BrokerOrderStatus.ACCEPTED,)
@@ -138,20 +140,14 @@ class SimGateway:
                 order.status = BrokerOrderStatus.EXPIRED
                 order.updated_at = now
         self._current_day = session
+        self._bars = {}  # F-251: yesterday's bars never price today's orders
         self.cash += self.unsettled
         self.unsettled = 0.0
         self.last_equity = self._equity()
 
     def on_bar(self, bar_start: datetime, bars: Mapping[str, SimBar]) -> None:
         """Process one completed 5-minute bar for every symbol that has it."""
-        if bar_start.tzinfo is None or bar_start.utcoffset() is None:
-            raise ValueError("bar time must be timezone-aware")
-        if self._current_day is None:
-            raise ValueError("start_session must be called before the first bar")  # F-246
-        if bar_start.astimezone(_NEW_YORK).date() != self._current_day:
-            raise ValueError("bar is not in the current session; call start_session first")
-        if self._bar is not None and bar_start <= self._bar:
-            raise ValueError("bars must arrive in time order")
+        self._check_bar_time(bar_start)
         for incoming in bars.values():  # F-187: validate everything before any state changes
             _check_bar(incoming)
         self._bar, self._bars = bar_start, dict(bars)  # F-250: a snapshot, never the caller's
@@ -202,7 +198,11 @@ class SimGateway:
         self._orders[req.client_order_id] = order
         if req.order_class == "oco":
             held = self._positions[req.symbol]
-            if self._bar is not None and held.opened_bar == self._bar:
+            if (
+                self._bar is not None
+                and held.opened_bar == self._bar
+                and self._bar.astimezone(_NEW_YORK).date() == self._current_day
+            ):
                 self._check_protection(order, self._bars.get(req.symbol), gaps=False)
             # live from the next bar (bar starts are whole minutes, so +1 microsecond is "after")
             order.live_from_bar = (
@@ -294,6 +294,21 @@ class SimGateway:
 
     # ------------------------------------------------------------------ internals
 
+    def _check_bar_time(self, bar_start: datetime) -> None:
+        """An aware, in-order 5-minute bar of the current session (F-187, F-246, F-252)."""
+        if bar_start.tzinfo is None or bar_start.utcoffset() is None:
+            raise ValueError("bar time must be timezone-aware")
+        if self._current_day is None:
+            raise ValueError("start_session must be called before the first bar")  # F-246
+        if bar_start.astimezone(_NEW_YORK).date() != self._current_day:
+            raise ValueError("bar is not in the current session; call start_session first")
+        opens = self.calendar.session_open(self._current_day)
+        closes = self.calendar.session_close(self._current_day)
+        if not (opens <= bar_start and bar_start + BAR <= closes) or (bar_start - opens) % BAR:
+            raise ValueError("bar must be a 5-minute bar inside the session's regular hours")
+        if self._bar is not None and bar_start <= self._bar:
+            raise ValueError("bars must arrive in time order")
+
     def _check_request(self, req: OrderRequest) -> None:
         """Refuse what the SIM cannot simulate or does not own (F-184, F-185, F-246, F-247)."""
         if self._current_day is None:
@@ -353,7 +368,7 @@ class SimGateway:
     def _fill(self, order: _Order, price: float, bar_start: datetime) -> None:
         req = order.ask
         qty = req.qty
-        if not (math.isfinite(price) and price > 0):  # F-249: never book a non-positive price
+        if not (math.isfinite(price) and price > 0 and math.isfinite(qty * price)):  # F-249/F-253
             order.status = BrokerOrderStatus.REJECTED
             order.updated_at = self.clock.now()
             return
@@ -421,6 +436,8 @@ def _check_bar(bar: SimBar) -> None:
     prices = (o, h, lo, c)
     if not all(isinstance(x, int | float) and math.isfinite(x) and x > 0 for x in prices):
         raise ValueError("bar prices must be finite and positive")
+    if max(prices) > MAX_PRICE:  # F-253: no equity trades here; overflow-safe accounting
+        raise ValueError("bar price is implausibly large")
     if not (lo <= min(o, c) and h >= max(o, c)):
         raise ValueError("bar high/low must contain open and close")
     if not (isinstance(v, int | float) and math.isfinite(v) and v >= 0):
