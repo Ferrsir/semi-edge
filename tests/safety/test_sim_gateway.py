@@ -36,6 +36,7 @@ def _k(k):
 def _gw(model="unrestricted", slip=0.0, cash=5000.0):
     clock = FrozenClock(_k(1))
     gw = SimGateway(cash, model, slip, parse_client_order_id, CAL, clock, NS)
+    gw.start_session(DAY)
     return gw, clock
 
 
@@ -320,3 +321,57 @@ def test_a_naive_bar_time_is_refused():
     naive = datetime(2026, 3, 2, 14, 30)  # noqa: DTZ001 - the naive time is the input under test
     with pytest.raises(ValueError, match="bar"):
         gw.on_bar(naive, {"NVDA": _bar(100.0)})
+
+
+# ------------------------------------------------- F-246..F-250 (Codex review of d665118)
+
+
+def test_trading_needs_a_started_session_and_bars_from_it():
+    clock = FrozenClock(_k(1))
+    gw = SimGateway(5000.0, "cash", 0.0, parse_client_order_id, CAL, clock, NS)
+    with pytest.raises(ValueError, match="start_session"):
+        gw.on_bar(_k(0), {"NVDA": _bar(100.0)})
+    with pytest.raises(OrderRejected, match="session"):
+        gw.send_order(_buy())
+    gw.start_session(DAY)
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0)})
+    next_day = T0 + timedelta(days=1)  # 2026-03-03, a session not yet started
+    with pytest.raises(ValueError, match="current session"):
+        gw.on_bar(next_day, {"NVDA": _bar(100.0)})
+
+
+def test_same_day_proceeds_never_settle_on_the_first_session_call():
+    gw, _ = _entered(model="cash")
+    gw.send_order(OrderRequest(_cid("flatten"), "NVDA", OrderSide.SELL, 10, "market", "day"))
+    gw.on_bar(_k(2), {"NVDA": _bar(100.0)})
+    gw.start_session(DAY)
+    assert (gw.cash, gw.unsettled) == (4000.0, 1000.0)
+
+
+def test_the_id_symbol_must_equal_the_request_symbol():
+    gw, _ = _gw()
+    gw.on_bar(_k(0), {"B": _bar(100.0), "BF-B": _bar(100.0)})
+    other = make_client_order_id(NS, "entry", DAY, "BF-B", 1)
+    with pytest.raises(OrderRejected, match="another symbol"):
+        gw.send_order(OrderRequest(other, "B", OrderSide.BUY, 1, "market", "day"))
+
+
+def test_a_side_given_as_a_plain_string_is_refused():
+    with pytest.raises(ValueError, match="OrderSide"):
+        OrderRequest(_cid("entry"), "NVDA", "buy", 1, "market", "day")  # type: ignore[arg-type]
+
+
+def test_slippage_cannot_reach_100_percent():
+    with pytest.raises(ValueError, match="slippage"):
+        SimGateway(5000.0, "cash", 10_000.0, parse_client_order_id, CAL, FrozenClock(_k(1)), NS)
+
+
+def test_changing_the_callers_bar_mapping_later_changes_nothing():
+    gw, _ = _gw()
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0)})
+    gw.send_order(_buy())
+    bars = {"NVDA": _bar(100.0, 100.5, 99.5, 100.2)}
+    gw.on_bar(_k(1), bars)  # the entry fills at 100 on this bar
+    bars["NVDA"] = SimBar(float("nan"), float("inf"), -1.0, 0.0, -1.0)  # mutated after the call
+    gw.send_order(_oco())  # checked against the entry bar, which must be the validated one
+    assert {p.symbol: p.qty for p in gw.get_positions()} == {"NVDA": 10.0}

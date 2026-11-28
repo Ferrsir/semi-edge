@@ -35,6 +35,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from semiedge.broker.account import AccountSnapshot, BrokerDataError, PositionSnapshot
 from semiedge.broker.gateway import (
@@ -48,6 +49,8 @@ from semiedge.broker.gateway import (
 from semiedge.clock import Clock
 from semiedge.data.calendar import TradingCalendar
 from semiedge.risk.types import OrderSide
+
+_NEW_YORK = ZoneInfo("America/New_York")
 
 SimAccountModel = Literal["unrestricted", "margin_pdt", "cash"]
 _OPEN = (BrokerOrderStatus.ACCEPTED,)
@@ -110,8 +113,8 @@ class SimGateway:
             raise ValueError("starting_cash must be positive")
         if self.account_model not in ("unrestricted", "margin_pdt", "cash"):
             raise ValueError("unknown account model")
-        if not (math.isfinite(self.slippage_bps) and self.slippage_bps >= 0):
-            raise ValueError("slippage_bps must be non-negative")
+        if not (math.isfinite(self.slippage_bps) and 0 <= self.slippage_bps < 10_000):
+            raise ValueError("slippage_bps must be in [0, 10000)")  # F-249: prices stay positive
         self.cash = self.starting_cash
         self.last_equity = self.starting_cash
 
@@ -143,11 +146,15 @@ class SimGateway:
         """Process one completed 5-minute bar for every symbol that has it."""
         if bar_start.tzinfo is None or bar_start.utcoffset() is None:
             raise ValueError("bar time must be timezone-aware")
+        if self._current_day is None:
+            raise ValueError("start_session must be called before the first bar")  # F-246
+        if bar_start.astimezone(_NEW_YORK).date() != self._current_day:
+            raise ValueError("bar is not in the current session; call start_session first")
         if self._bar is not None and bar_start <= self._bar:
             raise ValueError("bars must arrive in time order")
         for incoming in bars.values():  # F-187: validate everything before any state changes
             _check_bar(incoming)
-        self._bar, self._bars = bar_start, bars
+        self._bar, self._bars = bar_start, dict(bars)  # F-250: a snapshot, never the caller's
         slip = self.slippage_bps / 10_000.0
         for order in self._live(lambda o: o.ask.order_class == "simple"):
             bar = bars.get(order.ask.symbol)
@@ -166,20 +173,7 @@ class SimGateway:
     # ------------------------------------------------------------------ BrokerGateway
 
     def send_order(self, req: OrderRequest) -> BrokerOrder:
-        parsed = self.parse_client_order_id(req.client_order_id)
-        if parsed is None:
-            raise OrderRejected("client_order_id is not ours", duplicate_client_order_id=False)
-        if getattr(parsed, "namespace", None) != self.namespace:
-            raise OrderRejected(
-                "client_order_id is from another namespace", duplicate_client_order_id=False
-            )
-        if req.time_in_force != "day" or (
-            req.order_class == "simple" and req.order_type != "market"
-        ):
-            raise OrderRejected(
-                "SIM supports simple market orders and OCO protection, time in force day",
-                duplicate_client_order_id=False,
-            )
+        self._check_request(req)
         if req.client_order_id in self._orders:
             raise OrderRejected("client_order_id must be unique", duplicate_client_order_id=True)
         reserve = 0.0
@@ -300,6 +294,29 @@ class SimGateway:
 
     # ------------------------------------------------------------------ internals
 
+    def _check_request(self, req: OrderRequest) -> None:
+        """Refuse what the SIM cannot simulate or does not own (F-184, F-185, F-246, F-247)."""
+        if self._current_day is None:
+            raise OrderRejected("no session started", duplicate_client_order_id=False)  # F-246
+        parsed = self.parse_client_order_id(req.client_order_id)
+        if parsed is None:
+            raise OrderRejected("client_order_id is not ours", duplicate_client_order_id=False)
+        if getattr(parsed, "namespace", None) != self.namespace:
+            raise OrderRejected(
+                "client_order_id is from another namespace", duplicate_client_order_id=False
+            )
+        if getattr(parsed, "symbol", None) != req.symbol:  # F-247: exact, not a substring
+            raise OrderRejected(
+                "client_order_id names another symbol", duplicate_client_order_id=False
+            )
+        if req.time_in_force != "day" or (
+            req.order_class == "simple" and req.order_type != "market"
+        ):
+            raise OrderRejected(
+                "SIM supports simple market orders and OCO protection, time in force day",
+                duplicate_client_order_id=False,
+            )
+
     def _live(self, keep: Callable[[_Order], bool]) -> list[_Order]:
         return [o for o in self._orders.values() if o.status in _OPEN and keep(o)]
 
@@ -336,6 +353,10 @@ class SimGateway:
     def _fill(self, order: _Order, price: float, bar_start: datetime) -> None:
         req = order.ask
         qty = req.qty
+        if not (math.isfinite(price) and price > 0):  # F-249: never book a non-positive price
+            order.status = BrokerOrderStatus.REJECTED
+            order.updated_at = self.clock.now()
+            return
         if req.side is OrderSide.BUY:
             if not qty * price <= self.cash:  # F-183/F-187: no negative cash, no NaN, no part-fill
                 order.status = BrokerOrderStatus.REJECTED

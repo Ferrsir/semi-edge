@@ -90,8 +90,8 @@ class OrderRequest:
             raise ValueError("client_order_id must be a non-empty string")
         if type(self.symbol) is not str or not self.client_order_id.count(f"-{self.symbol}-"):
             raise ValueError("client_order_id symbol differs from the request symbol")
-        if self.side not in (OrderSide.BUY, OrderSide.SELL):
-            raise ValueError("side must be BUY or SELL")
+        if type(self.side) is not OrderSide:  # F-248: "buy" == BUY but is not BUY
+            raise ValueError("side must be an OrderSide (BUY or SELL)")
         _positive_int(self.qty, "qty")
         if self.order_type not in ("market", "limit"):
             raise ValueError("order_type must be market or limit")
