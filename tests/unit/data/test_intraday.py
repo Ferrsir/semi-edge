@@ -248,3 +248,73 @@ def test_cli_fetch_intraday_stores_and_status_reports(
     assert cli.main(["data", "status", "--config-dir", str(config_dir)]) == 0
     status = json.loads(capsys.readouterr().out)
     assert status["intraday_5min"]["NVDA"]["rows"] == 78
+
+
+# ------------------------------------------------- 1-minute bars (#187, LEAD_LAG_RESEARCH_PLAN.md)
+
+
+def test_one_minute_grid_covers_every_regular_minute_and_early_closes():
+    assert len(session_bar_starts(CAL, DAY, minutes=1)) == 390
+    assert len(session_bar_starts(CAL, EARLY, minutes=1)) == 210  # 09:30-13:00
+    assert session_bar_starts(CAL, DAY)[1] - session_bar_starts(CAL, DAY)[0] == timedelta(minutes=5)
+    with pytest.raises(ValueError, match="bar size"):
+        session_bar_starts(CAL, DAY, minutes=2)
+
+
+def test_one_minute_frames_validate_on_their_own_grid_only():
+    one = _bars(session_bar_starts(CAL, DAY, minutes=1))
+    validate_intraday_frame(one, symbol="NVDA", calendar=CAL, minutes=1)
+    with pytest.raises(DataSchemaError, match="5-minute grid"):
+        validate_intraday_frame(
+            one, symbol="NVDA", calendar=CAL
+        )  # the 5-minute contract refuses it
+
+
+def test_one_minute_store_is_separate_from_the_five_minute_store(tmp_path: Path):
+    one = _bars(session_bar_starts(CAL, DAY, minutes=1))
+    store = IntradayBarStore(tmp_path, minutes=1)
+    path = store.replace(
+        "NVDA", one, feed=DataFeed.SIP, adjustment=Adjustment.RAW,
+        source=DataSource.ALPACA, fetched_at=FETCHED, calendar=CAL,
+    )  # fmt: skip
+    assert path.parent.parent.parent.name == "1min"
+    assert (
+        IntradayBarStore(tmp_path).read("NVDA", feed=DataFeed.SIP, adjustment=Adjustment.RAW)
+        is None
+    )
+    back = store.read("NVDA", feed=DataFeed.SIP, adjustment=Adjustment.RAW)
+    assert back is not None
+    assert len(back.frame) == 390
+
+
+def test_adapter_requests_one_minute_bars():
+    source, client = _source(_vendor("NVDA", session_bar_starts(CAL, DAY, minutes=1)))
+    with patch(
+        "semiedge.data.alpaca_source.datetime", _Clock(datetime(2026, 11, 13, 21, 30, tzinfo=UTC))
+    ):
+        out = source.get_intraday_bars(["NVDA"], DAY, DAY, minutes=1)["NVDA"]
+    assert len(out) == 390
+    assert client.get_stock_bars.call_args.args[0].timeframe.amount == 1
+
+
+def test_cli_fetch_one_minute_reports_file_hashes(
+    config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
+    import hashlib
+
+    data_dir = tmp_path / "data"
+    monkeypatch.setenv("SEMIEDGE_DATA_DIR", str(data_dir))
+    now = datetime(2026, 11, 14, 1, 0, tzinfo=UTC)
+    monkeypatch.setattr(cli, "utcnow", lambda: now)
+    source, _ = _source(_vendor("NVDA", session_bar_starts(CAL, DAY, minutes=1)))
+    monkeypatch.setattr(cli, "market_data_source", lambda settings, config: source)
+    args = ["data", "fetch-intraday", "--minutes", "1", "--symbols", "NVDA"]
+    args += ["--start", "2026-11-13", "--end", "2026-11-13", "--config-dir", str(config_dir)]
+    with patch("semiedge.data.alpaca_source.datetime", _Clock(now)):
+        assert cli.main(args) == 0
+    out = json.loads(capsys.readouterr().out)
+    row = out["symbols"]["NVDA"]
+    assert (out["bar_minutes"], row["rows"]) == (1, 390)
+    written = data_dir / row["path"]
+    assert "1min" in row["path"]
+    assert row["sha256"] == hashlib.sha256(written.read_bytes()).hexdigest()

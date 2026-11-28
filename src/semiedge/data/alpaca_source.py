@@ -109,9 +109,9 @@ class AlpacaMarketDataSource:
         return result
 
     def get_intraday_bars(
-        self, symbols: Sequence[str], start: date, end: date
+        self, symbols: Sequence[str], start: date, end: date, *, minutes: int = BAR_MINUTES
     ) -> dict[str, pd.DataFrame]:
-        """Regular-session 5-minute bars for sessions ``start..end`` (#118), one request per symbol.
+        """Regular-session bars of ``minutes`` (5 or 1) for sessions ``start..end``, per symbol.
 
         Pre- and post-market bars are dropped; a bar that has not finished is never returned.
         """
@@ -127,9 +127,9 @@ class AlpacaMarketDataSource:
             request_end = min(request_end, now - timedelta(minutes=16))
         else:
             request_end = min(request_end, now)
-        allowed = allowed_bar_starts(self.calendar, sessions)
+        allowed = allowed_bar_starts(self.calendar, sessions, minutes=minutes)
         # A bar is complete once its end has passed the request's (clamped) end.
-        allowed = allowed[allowed + timedelta(minutes=BAR_MINUTES) <= pd.Timestamp(request_end)]
+        allowed = allowed[allowed + timedelta(minutes=minutes) <= pd.Timestamp(request_end)]
         result: dict[str, pd.DataFrame] = {}
         for symbol in symbols:
             if request_end <= request_start:
@@ -141,7 +141,7 @@ class AlpacaMarketDataSource:
                         symbol_or_symbols=[symbol],
                         start=request_start,
                         end=request_end,
-                        timeframe=TimeFrame(BAR_MINUTES, TimeFrameUnit.Minute),
+                        timeframe=TimeFrame(minutes, TimeFrameUnit.Minute),
                         feed=self._feed,
                         adjustment=self._adjustment,
                     )
@@ -149,7 +149,7 @@ class AlpacaMarketDataSource:
                 if isinstance(response, dict):
                     raise ValueError("raw vendor responses are unsupported")
                 bars: pd.DataFrame = response.df
-                result[symbol] = _intraday_frame(bars, symbol, allowed, self.calendar)
+                result[symbol] = _intraday_frame(bars, symbol, allowed, self.calendar, minutes)
             except Exception:
                 # Vendor exceptions can embed URLs/credentials; do not propagate their text.
                 raise MarketDataError("Intraday bar request or response failed") from None
@@ -165,7 +165,11 @@ def _empty_intraday() -> pd.DataFrame:
 
 
 def _intraday_frame(
-    bars: pd.DataFrame, symbol: str, allowed: pd.DatetimeIndex, calendar: TradingCalendar
+    bars: pd.DataFrame,
+    symbol: str,
+    allowed: pd.DatetimeIndex,
+    calendar: TradingCalendar,
+    minutes: int = BAR_MINUTES,
 ) -> pd.DataFrame:
     """One symbol's vendor rows as a validated frame of complete regular-session bars."""
     if bars.empty or symbol not in set(bars.index.get_level_values("symbol")):
@@ -178,7 +182,7 @@ def _intraday_frame(
     kept = frame.loc[frame.index.isin(allowed)]  # pre/post-market and unfinished bars out
     columns = [c for c in (*REQUIRED_BAR_COLUMNS, *OPTIONAL_BAR_COLUMNS) if c in kept]
     out = pd.DataFrame(kept.loc[:, columns]).astype("float64").sort_index()
-    validate_intraday_frame(out, symbol=symbol, calendar=calendar)
+    validate_intraday_frame(out, symbol=symbol, calendar=calendar, minutes=minutes)
     return out
 
 
