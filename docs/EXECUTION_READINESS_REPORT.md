@@ -36,8 +36,8 @@ reconcile, log.
 1. Refresh and merge #167 (SIM state DB).
 2. Implement the SIM OrderManager and bar-close loop per `docs/specifications/intraday_execution.md`
    §9 (#21/#23), then reconciliation (#22) and the scheduler (#24).
-4. Alerts (#26) and the TrueNAS deployment (#27).
+3. Alerts (#26) and the TrueNAS deployment (#27).
 
-A strategy is not required to build and test steps 1 to 4: the SIM loop can run any frozen rule,
+A strategy is not required to build and test steps 1 to 3: the SIM loop can run any frozen rule,
 and none will run against the paper broker until a strategy passes its tests and the owner
 decides.

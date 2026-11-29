@@ -10,7 +10,8 @@ research tooling work; the automated paper-trading loop does not exist yet.
 - Eleven strategies tested, all failed (`docs/research/STRATEGY_REGISTRY.md`).
 - Lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`, PR #188): 1-minute data for
   2019-2022 fetched and validated; Stage A (descriptive) done; Stage B (1,632 tests with
-  Romano-Wolf correction) running on the discovery block after an independent engine review.
+  Romano-Wolf correction) passed its independent engine review; its version 1 run finished and its
+  version 2 run (the decision version) was stopped by low memory on the PC and is to be rerun.
   Results: `docs/research/LEAD_LAG_RESEARCH_RESULTS.md`.
 
 ## Engineering
