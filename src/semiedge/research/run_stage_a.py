@@ -9,7 +9,11 @@ run without the committed validation report, as the plan requires.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import re
+import shutil
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -45,13 +49,52 @@ START, END = date(2019, 1, 2), date(2022, 12, 30)
 VALIDATION = Path("docs/research/evidence/minute-validation-discovery.md")
 
 
+def _rounded(value: float) -> float | None:
+    return None if not np.isfinite(value) else round(float(value), 4)
+
+
 def _five_lags() -> tuple[int, ...]:
     return (-2, -1, 0, 1, 2)
 
 
+def _committed_hashes() -> dict[str, str]:
+    """F-286: the validation report must be committed, unmodified, with a hash per symbol."""
+    git = shutil.which("git")
+    if git is None:
+        raise SystemExit("git is required to confirm the validation report is committed")
+    tracked = subprocess.run(  # noqa: S603 - fixed argv, no user input
+        [git, "ls-files", "--error-unmatch", str(VALIDATION)], capture_output=True, check=False
+    )
+    clean = subprocess.run(  # noqa: S603 - fixed argv, no user input
+        [git, "diff", "--quiet", "HEAD", "--", str(VALIDATION)], check=False
+    )
+    if tracked.returncode != 0 or clean.returncode != 0:
+        raise SystemExit("the validation report must be committed and unmodified (plan, step 3)")
+    pattern = r"^\| ([A-Z]+) \|.*`([0-9a-f]{16})` \|\s*$"
+    rows = re.findall(pattern, VALIDATION.read_text("utf-8"), re.M)
+    return dict(rows)
+
+
+def _check_inputs(data_dir: Path, symbols: tuple[str, ...], expected: dict[str, str]) -> None:
+    """F-286/F-287: every input matches its validated hash and holds block D bars only."""
+    import pandas as pd  # noqa: PLC0415
+
+    base = data_dir / "raw" / "bars" / "1min" / "feed=sip" / "adjustment=split"
+    lo = pd.Timestamp(START.isoformat(), tz="America/New_York")
+    hi = pd.Timestamp(END.isoformat(), tz="America/New_York") + pd.Timedelta(days=1)
+    for sym in symbols:
+        path = base / f"{sym}.parquet"
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if expected.get(sym) != digest[:16]:
+            raise SystemExit(f"{sym}: input differs from the validated file")
+        index = pd.read_parquet(path, columns=[]).index  # timestamps only, no observations
+        if len(index) == 0 or index.min() < lo or index.max() >= hi:
+            raise SystemExit(f"{sym}: the cache holds bars outside block D; refusing to read it")
+
+
 def run(data_dir: Path, complete_share: float) -> dict[str, Any]:
-    if not VALIDATION.exists():
-        raise SystemExit("the validation report must be committed before Stage A (plan, step 3)")
+    expected = _committed_hashes()
+    _check_inputs(data_dir, (*STOCKS, *INDEXES), expected)
     cal = TradingCalendar("XNYS")
     sessions = cal.sessions_in_range(START, END)
     loaded = load_minute_frames(
@@ -62,12 +105,21 @@ def run(data_dir: Path, complete_share: float) -> dict[str, Any]:
     q = panel.returns["QQQ"]
     draws = sa.bootstrap_days(len(sessions))
     pairs: dict[str, Any] = {}
+    residual_by_year: dict[str, dict[str, Any]] = {}
+    years = sorted({s.year for s in sessions})
+    year_rows = {yr: np.array([s.year == yr for s in sessions]) for yr in years}
     for i, a in enumerate(STOCKS):
         for b in STOCKS[i + 1 :]:  # each unordered pair once; both directions recorded
             f = sa.pair_factor(panel, STOCKS, a, b)
             mpd = panel.minutes_per_day
             ea, ska = sa.residuals(panel.returns[a], q, f, mpd, complete_share=complete_share)
             eb, skb = sa.residuals(panel.returns[b], q, f, mpd, complete_share=complete_share)
+            for yr, rows in year_rows.items():  # F-289: yearly residual correlations, pair context
+                mat, cnt = sa.contemporaneous({a: ea, b: eb}, (a, b), rows)
+                residual_by_year.setdefault(str(yr), {})[f"{a}|{b}"] = {
+                    "corr": _rounded(mat.to_numpy()[0, 1]),
+                    "n_by_day": cnt[f"{min(a, b)}|{max(a, b)}"],
+                }
             for x, y, lead, follow, sx, sy in ((ea, eb, a, b, ska, skb), (eb, ea, b, a, skb, ska)):
                 pairs[f"{lead}->{follow}"] = {
                     "minute": sa.xcorr(x, y, draws),
@@ -86,13 +138,14 @@ def run(data_dir: Path, complete_share: float) -> dict[str, Any]:
                 "five_minute": sa.xcorr(sa.to_five(el), sa.to_five(eb), draws, _five_lags()),
                 "skipped": {"leader": skl, "follower": skb},
             }
-    years = sorted({s.year for s in sessions})
-    raw_by_year = {}
-    for year in years:
-        rows = np.array([s.year == year for s in sessions])
-        raw_by_year[str(year)] = (
-            sa.contemporaneous(panel, (*STOCKS, *INDEXES), rows).round(4).to_dict()
-        )
+    raw_by_year: dict[str, Any] = {}
+    five_by_year: dict[str, Any] = {}
+    five = {s: sa.to_five(v) for s, v in panel.returns.items()}
+    for yr, rows in year_rows.items():
+        mat, cnt = sa.contemporaneous(panel.returns, (*STOCKS, *INDEXES), rows)
+        raw_by_year[str(yr)] = {"corr": mat.round(4).to_dict(), "n_by_day": cnt}
+        mat5, cnt5 = sa.contemporaneous(five, (*STOCKS, *INDEXES), rows)
+        five_by_year[str(yr)] = {"corr": mat5.round(4).to_dict(), "n_by_day": cnt5}
     return {
         "block": [START.isoformat(), END.isoformat()],
         "complete_share": complete_share,
@@ -102,6 +155,8 @@ def run(data_dir: Path, complete_share: float) -> dict[str, Any]:
         "pairs": pairs,
         "leaders": leaders,
         "raw_correlation_by_year": raw_by_year,
+        "residual_correlation_by_year": residual_by_year,
+        "five_minute_correlation_by_year": five_by_year,
     }
 
 
@@ -110,7 +165,7 @@ def summary(report: dict[str, Any]) -> str:
     rows = []
     for name, r in {**report["pairs"], **report["leaders"]}.items():
         m = r["minute"]
-        if m.get("empty"):
+        if m.get("empty") or m.get("undefined"):
             continue
         lagged = {lag: c for lag, c in zip(m["lags"], m["corr"], strict=True) if lag > 0}
         best_pos = max(lagged, key=lambda k: lagged[k])

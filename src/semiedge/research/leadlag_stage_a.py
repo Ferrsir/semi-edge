@@ -116,7 +116,45 @@ def residuals(
         [bool(train[d, 1 : minutes_per_day[d]].mean() >= complete_share) for d in range(days)],
         dtype=bool,
     )
+    betas, skipped = _rolling_betas(xtx, xty, complete, days)
     out = np.full_like(y, np.nan)
+    for d in np.flatnonzero(~np.isnan(betas[:, 0])):
+        fit = x[d] @ betas[d]
+        out[d] = np.where(ok[d], y[d] - fit, np.nan)
+    skipped["scored_days"] = int(np.any(~np.isnan(out), axis=1).sum())
+    return out, skipped
+
+
+def rolling_betas(
+    y: np.ndarray,
+    q: np.ndarray,
+    s: np.ndarray | None,
+    minutes_per_day: np.ndarray,
+    *,
+    complete_share: float = 1.0,
+) -> np.ndarray:
+    """Each day's definition-4 coefficients ``(a, bQ[, bS])``; NaN rows on skipped days."""
+    days = y.shape[0]
+    cols = [np.ones_like(y), q] if s is None else [np.ones_like(y), q, s]
+    x = np.stack(cols, axis=-1)
+    ok = ~np.isnan(y) & np.all(~np.isnan(x), axis=-1)
+    train = ok.copy()
+    train[:, 0] = False
+    x0 = np.where(train[..., None], x, 0.0)
+    y0 = np.where(train, y, 0.0)
+    xtx = np.einsum("dmi,dmj->dij", x0, x0)
+    xty = np.einsum("dmi,dm->di", x0, y0)
+    complete = np.array(
+        [bool(train[d, 1 : minutes_per_day[d]].mean() >= complete_share) for d in range(days)],
+        dtype=bool,
+    )
+    return _rolling_betas(xtx, xty, complete, days)[0]
+
+
+def _rolling_betas(
+    xtx: np.ndarray, xty: np.ndarray, complete: np.ndarray, days: int
+) -> tuple[np.ndarray, dict[str, int]]:
+    betas = np.full((days, xtx.shape[1]), np.nan)
     skipped = {"no_history": min(days, BETA_SESSIONS), "few_complete_sessions": 0,
                "ill_conditioned": 0}  # fmt: skip
     for d in range(BETA_SESSIONS, days):
@@ -124,17 +162,14 @@ def residuals(
         if complete[window].sum() < MIN_BETA_SESSIONS:
             skipped["few_complete_sessions"] += 1
             continue
-        a = xtx[window][complete[window]].sum(axis=0)
-        b = xty[window][complete[window]].sum(axis=0)
+        a = xtx[window].sum(axis=0)  # every usable training minute of the 20 sessions (F-288)
+        b = xty[window].sum(axis=0)
         # cond(X) = sqrt(cond(X'X)) for the stacked design of the window's complete sessions
         if not np.isfinite(a).all() or np.sqrt(np.linalg.cond(a)) > MAX_COND:
             skipped["ill_conditioned"] += 1
             continue
-        beta = np.linalg.solve(a, b)
-        fit = x[d] @ beta
-        out[d] = np.where(ok[d], y[d] - fit, np.nan)
-    skipped["scored_days"] = int(np.any(~np.isnan(out), axis=1).sum())
-    return out, skipped
+        betas[d] = np.linalg.solve(a, b)
+    return betas, skipped
 
 
 def _day_stats(x: np.ndarray, y: np.ndarray, lags: tuple[int, ...]) -> np.ndarray:
@@ -177,6 +212,9 @@ def xcorr(
     if not (n_by_lag > 2).all():  # F-280: a relation with no aligned data is reported, not raised
         return {"lags": list(lags), "empty": True, "n_by_lag": [int(v) for v in n_by_lag]}
     point = _corr(stats.sum(axis=0))
+    if not np.isfinite(point).any():  # F-290: e.g. a zero-variance series
+        return {"lags": list(lags), "undefined": True, "reason": "no finite correlation",
+                "n_by_lag": [int(v) for v in n_by_lag]}  # fmt: skip
     boot = np.stack([_corr(stats[idx].sum(axis=0)) for idx in draws])
     lo, hi = np.nanpercentile(boot, [2.5, 97.5], axis=0)
     best = int(np.nanargmax(np.abs(point)))
@@ -200,11 +238,19 @@ def to_five(r: np.ndarray) -> np.ndarray:
     return blocks.sum(axis=2)  # NaN propagates
 
 
-def contemporaneous(panel: Panel, symbols: tuple[str, ...], rows: np.ndarray) -> pd.DataFrame:
+def contemporaneous(
+    series: dict[str, np.ndarray], symbols: tuple[str, ...], rows: np.ndarray
+) -> tuple[pd.DataFrame, dict[str, list[int]]]:
+    """Correlation matrix over the selected days, and aligned observations per pair per day."""
     mat = pd.DataFrame(index=list(symbols), columns=list(symbols), dtype=float)
+    counts: dict[str, list[int]] = {}
     for a in symbols:
         for b in symbols:
-            x, y = panel.returns[a][rows].ravel(), panel.returns[b][rows].ravel()
-            ok = ~np.isnan(x) & ~np.isnan(y)
-            mat.loc[a, b] = float(np.corrcoef(x[ok], y[ok])[0, 1]) if ok.sum() > 2 else np.nan
-    return mat
+            xa, yb = series[a][rows], series[b][rows]
+            ok = ~np.isnan(xa) & ~np.isnan(yb)
+            x, y = xa[ok], yb[ok]
+            defined = ok.sum() > 2 and np.std(x) > 0 and np.std(y) > 0
+            mat.loc[a, b] = float(np.corrcoef(x, y)[0, 1]) if defined else np.nan
+            if a < b:
+                counts[f"{a}|{b}"] = [int(v) for v in ok.sum(axis=1)]
+    return mat, counts

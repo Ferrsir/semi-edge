@@ -121,3 +121,26 @@ def test_version_two_counts_a_session_with_95_percent_of_minutes_as_complete():
     out, skips = sa.residuals(holes, q, s, FULL, complete_share=0.95)
     assert skips["scored_days"] == D - sa.BETA_SESSIONS
     assert np.isnan(out[sa.BETA_SESSIONS :, 100:110]).all()  # missing minutes stay missing
+
+
+def test_the_fit_uses_usable_minutes_of_incomplete_sessions_too():
+    """F-288: the 15-session gate counts complete sessions; the OLS uses every usable minute."""
+    rng = np.random.default_rng(8)
+    q = _series(rng)
+    y = 2.0 * q + _series(rng, 0.2)
+    gappy = y.copy()
+    gappy[np.arange(D) % 4 == 0, 50:60] = np.nan  # every 4th session incomplete
+    betas = sa.rolling_betas(gappy, q, None, FULL)
+    d = 40
+    window = slice(d - sa.BETA_SESSIONS, d)
+    yy, qq = gappy[window, 1:].ravel(), q[window, 1:].ravel()
+    ok = ~np.isnan(yy)
+    x = np.column_stack([np.ones(ok.sum()), qq[ok]])
+    expect = np.linalg.lstsq(x, yy[ok], rcond=None)[0]
+    np.testing.assert_allclose(betas[d], expect, rtol=1e-8)
+
+
+def test_a_constant_series_is_undefined_not_an_error():
+    flat = np.zeros((D, M))
+    out = sa.xcorr(flat, flat, sa.bootstrap_days(D, b=10))
+    assert out["undefined"] is True
