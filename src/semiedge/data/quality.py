@@ -22,4 +22,4 @@ def placeholder_mask(frame: pd.DataFrame) -> np.ndarray:
     """
     volume = frame["volume"].to_numpy(dtype="float64")
     flat = frame["high"].to_numpy(dtype="float64") == frame["low"].to_numpy(dtype="float64")
-    return (volume <= 0) | (flat & (volume < PLACEHOLDER_MAX_VOLUME))
+    return np.asarray((volume <= 0) | (flat & (volume < PLACEHOLDER_MAX_VOLUME)), dtype=bool)

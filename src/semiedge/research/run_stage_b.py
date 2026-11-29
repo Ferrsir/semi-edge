@@ -145,11 +145,15 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--data-dir", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
+    # one completeness version alone (v2 decides) bounds memory use
+    p.add_argument("--version", choices=("v1", "v2", "both"), default="both")
     args = p.parse_args()
     if args.output.exists():
         raise SystemExit("output directory exists; refusing to overwrite")
     args.output.mkdir(parents=True)
-    for version, share in (("v1", 1.0), ("v2", 0.95)):
+    for version, share in (("v1", 1.0), ("v2", DECISION_SHARE)):
+        if args.version not in ("both", version):
+            continue
         report = run(args.data_dir, share, args.output / f"stage_b_{version}_signal_masks.npz")
         (args.output / f"stage_b_{version}.json").write_text(
             json.dumps(report, default=float), encoding="utf-8"
