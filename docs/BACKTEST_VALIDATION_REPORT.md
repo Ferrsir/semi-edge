@@ -36,8 +36,9 @@ dip_v1's holdout portfolio is +$143 instead of +$181 and still passes its holdou
 
 ## Open
 
-- F-189 / F-200: how an entry after a gap is sized (ADR-019 proposal, PR #190, owner decision).
+- F-189 / F-200: how an entry after a gap is sized. ADR-019 option B (limit-on-open at the risk
+  cap) was accepted on 2026-11-29 (PR #190); the spec and code changes are still to do.
 - F-236: the skill_follow screen's selection changed between two fetches of the same data
   (N1:U16 qualifies on one cache, not on the other). Caches now carry SHA-256 hashes (PR #188) so
-  every future run names its exact inputs; N1's holdout has not been run (owner decision).
+  every future run names its exact inputs; N1:U16 was dropped on 2026-11-29 and its holdout is not run.
 - #17 walk-forward and sensitivity tooling for the older engines.
