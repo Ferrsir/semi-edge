@@ -114,11 +114,15 @@ def run(data_dir: Path, complete_share: float) -> dict[str, Any]:
             mpd = panel.minutes_per_day
             ea, ska = sa.residuals(panel.returns[a], q, f, mpd, complete_share=complete_share)
             eb, skb = sa.residuals(panel.returns[b], q, f, mpd, complete_share=complete_share)
-            for yr, rows in year_rows.items():  # F-289: yearly residual correlations, pair context
+            five_a, five_b = sa.to_five(ea), sa.to_five(eb)
+            for yr, rows in year_rows.items():  # F-289/F-297: yearly residual correlations
                 mat, cnt = sa.contemporaneous({a: ea, b: eb}, (a, b), rows)
+                mat5, cnt5 = sa.contemporaneous({a: five_a, b: five_b}, (a, b), rows)
                 residual_by_year.setdefault(str(yr), {})[f"{a}|{b}"] = {
                     "corr": _rounded(mat.to_numpy()[0, 1]),
                     "n_by_day": cnt[f"{min(a, b)}|{max(a, b)}"],
+                    "five_minute_corr": _rounded(mat5.to_numpy()[0, 1]),
+                    "five_minute_n_by_day": cnt5[f"{min(a, b)}|{max(a, b)}"],
                 }
             for x, y, lead, follow, sx, sy in ((ea, eb, a, b, ska, skb), (eb, ea, b, a, skb, ska)):
                 pairs[f"{lead}->{follow}"] = {

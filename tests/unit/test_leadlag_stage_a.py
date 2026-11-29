@@ -24,7 +24,8 @@ def test_a_planted_two_minute_lead_peaks_at_lag_plus_two():
     out = sa.xcorr(a, b, sa.bootstrap_days(D, b=200))
     assert out["peak_lag"] == 2
     assert out["n_by_lag"][out["lags"].index(10)] == D * (M - 10)
-    assert len(out["n_by_day"]) == D
+    assert np.array(out["n_by_day_and_lag"]).shape == (D, len(sa.LAGS))
+    assert out["n_by_day_and_lag"][0][out["lags"].index(-1)] == M - 1
     assert out["peak_ci"][0] > 0.3
     zero = out["lags"].index(0)
     assert out["lo"][zero] < 0.05 < out["hi"][out["lags"].index(2)]
@@ -144,3 +145,11 @@ def test_a_constant_series_is_undefined_not_an_error():
     flat = np.zeros((D, M))
     out = sa.xcorr(flat, flat, sa.bootstrap_days(D, b=10))
     assert out["undefined"] is True
+
+
+def test_a_constant_leader_never_reports_an_infinite_peak():
+    """F-296: zero variance must give NaN, not inf, so the peak is a finite lag or undefined."""
+    lead = np.full((25, M), 0.001)
+    other = np.random.default_rng(64).normal(size=(25, M))
+    out = sa.xcorr(lead, other, sa.bootstrap_days(25, b=10))
+    assert out.get("undefined") is True

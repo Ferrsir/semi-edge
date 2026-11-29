@@ -196,7 +196,10 @@ def _corr(stats: np.ndarray) -> np.ndarray:
         cov = sxy / n - (sx / n) * (sy / n)
         vx = sxx / n - (sx / n) ** 2
         vy = syy / n - (sy / n) ** 2
-        return np.asarray(cov / np.sqrt(vx * vy), dtype=float)
+        r = cov / np.sqrt(vx * vy)
+        varies = (vx > 1e-10 * sxx / n) & (vy > 1e-10 * syy / n)  # zero variance up to rounding
+    r = np.where(varies & np.isfinite(r), r, np.nan)  # F-296: never inf or 0 from no variance
+    return np.asarray(r, dtype=float)
 
 
 def bootstrap_days(days: int, *, b: int = BOOTSTRAP, seed: int = SEED) -> np.ndarray:
@@ -210,11 +213,13 @@ def xcorr(
     stats = _day_stats(x, y, lags)
     n_by_lag = stats[:, :, 0].sum(axis=0)
     if not (n_by_lag > 2).all():  # F-280: a relation with no aligned data is reported, not raised
-        return {"lags": list(lags), "empty": True, "n_by_lag": [int(v) for v in n_by_lag]}
+        return {"lags": list(lags), "empty": True, "n_by_lag": [int(v) for v in n_by_lag],
+                "n_by_day_and_lag": stats[:, :, 0].astype(int).tolist()}  # fmt: skip
     point = _corr(stats.sum(axis=0))
     if not np.isfinite(point).any():  # F-290: e.g. a zero-variance series
         return {"lags": list(lags), "undefined": True, "reason": "no finite correlation",
-                "n_by_lag": [int(v) for v in n_by_lag]}  # fmt: skip
+                "n_by_lag": [int(v) for v in n_by_lag],
+                "n_by_day_and_lag": stats[:, :, 0].astype(int).tolist()}  # fmt: skip
     boot = np.stack([_corr(stats[idx].sum(axis=0)) for idx in draws])
     lo, hi = np.nanpercentile(boot, [2.5, 97.5], axis=0)
     best = int(np.nanargmax(np.abs(point)))
@@ -224,7 +229,7 @@ def xcorr(
         "lo": [round(float(v), 5) for v in lo],
         "hi": [round(float(v), 5) for v in hi],
         "n_by_lag": [int(v) for v in n_by_lag],  # F-279: aligned pairs at each lag
-        "n_by_day": [int(v) for v in stats[:, lags.index(0) if 0 in lags else 0, 0]],
+        "n_by_day_and_lag": stats[:, :, 0].astype(int).tolist(),  # F-298: days x lags
         "peak_lag": lags[best],
         "peak_corr": round(float(point[best]), 5),
         "peak_ci": [round(float(lo[best]), 5), round(float(hi[best]), 5)],
