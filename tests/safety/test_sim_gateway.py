@@ -410,3 +410,15 @@ def test_an_implausible_price_is_refused_before_it_can_overflow_accounting():
     assert {p.symbol: p.qty for p in gw.get_positions()} == {"NVDA": 10.0}
     assert math.isfinite(gw.cash)
     assert math.isfinite(gw.unsettled)
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_quantities_that_could_overflow_accounting_are_refused(model):
+    """F-261 (Codex, 01c053c): 10**302 shares at 1e-300 cost $100 but overflow on any sale."""
+    gw, _ = _gw(model)
+    gw.on_bar(_k(0), {"NVDA": _bar(1e-300)})
+    huge = OrderRequest(_cid("entry"), "NVDA", OrderSide.BUY, 10**302, "market", "day")
+    with pytest.raises(OrderRejected, match="implausibly large"):
+        gw.send_order(huge)
+    assert gw.list_orders(status="all", after=None) == ()
+    assert math.isfinite(gw.get_account_snapshot().equity)

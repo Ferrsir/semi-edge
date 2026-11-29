@@ -53,6 +53,7 @@ from semiedge.risk.types import OrderSide
 _NEW_YORK = ZoneInfo("America/New_York")
 BAR = timedelta(minutes=5)  # the SIM consumes completed 5-minute bars
 MAX_PRICE = 10_000_000.0  # no US equity trades near this; keeps notionals and marks finite
+MAX_QTY = 1_000_000_000  # with MAX_PRICE every notional, balance and mark stays finite (F-261)
 
 SimAccountModel = Literal["unrestricted", "margin_pdt", "cash"]
 _OPEN = (BrokerOrderStatus.ACCEPTED,)
@@ -324,6 +325,8 @@ class SimGateway:
             raise OrderRejected(
                 "client_order_id names another symbol", duplicate_client_order_id=False
             )
+        if req.qty > MAX_QTY:
+            raise OrderRejected("quantity is implausibly large", duplicate_client_order_id=False)
         if req.time_in_force != "day" or (
             req.order_class == "simple" and req.order_type != "market"
         ):
@@ -386,6 +389,11 @@ class SimGateway:
                 held.avg = (held.avg * held.qty + price * qty) / total
                 held.qty = total
         else:
+            after = (self.unsettled if self.account_model == "cash" else self.cash) + qty * price
+            if not math.isfinite(after):  # F-261: never commit a fill that overflows a balance
+                order.status = BrokerOrderStatus.REJECTED
+                order.updated_at = self.clock.now()
+                return
             held = self._positions[req.symbol]
             held.qty -= qty
             if held.qty == 0:
