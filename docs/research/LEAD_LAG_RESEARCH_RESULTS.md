@@ -74,10 +74,10 @@ together was stopped by low memory after v1 finished); it changes no statistic.
   than 500 scorable observations and 669 have more than 5% of their signals unscorable.
 - The largest v2 statistics are all AMAT following SMH or the sector factor (t = 4.55 for
   SMH->AMAT k=1 h=30), and none clears the family-wise 5% bar across the 399 fitted tests.
-- The size, read as description only: in the strongest test, one standard deviation of the
-  leader's signal predicts about 0.4 bps of AMAT residual return (about 1 bps at the z >= 3 event
-  threshold Stage C would use), against a round trip of about 20 bps with the assumed costs. Even
-  a test that cleared the statistical bar would have been far below the cost of trading it.
+- The size, read as description only: in the strongest test, one unit of the leader's
+  standardised signal adds about 0.4 bps to the prediction of AMAT's residual return, given the
+  other regressors (about 1.2 bps at z = 3). This is a regression coefficient, not the return of
+  threshold-selected events; that would have been Stage C's measurement, which does not run.
 - v1 rejected 4 of its 48 fitted tests because a smaller family has a lower bar. It is not the
   decision version, and the same relation does not survive in v2.
 

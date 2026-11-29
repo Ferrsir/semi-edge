@@ -295,3 +295,47 @@ def test_adapter_module_never_references_the_trading_api() -> None:
     text = Path(alpaca_module.__file__).read_text(encoding="utf-8")
     assert "alpaca.trading" not in text
     assert "TradingClient" not in text
+
+
+def _quote_source(rows: list[tuple[float, float]]) -> tuple[AlpacaMarketDataSource, Mock]:
+    client = Mock(spec=["get_stock_quotes"])
+    frame = pd.DataFrame(rows, columns=["bid_price", "ask_price"])
+    client.get_stock_quotes.return_value = Mock(df=frame)
+    return AlpacaMarketDataSource(client, DataFeed.SIP, Adjustment.SPLIT), client
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        ([(99.0, 101.0), (99.95, 100.05)], 5.0),  # the last quote counts
+        ([], None),  # no quote in the window
+        ([(100.0, 100.0)], None),  # locked
+        ([(100.1, 100.0)], None),  # crossed
+        ([(0.0, 1.0)], None),  # non-positive bid
+        ([(98.0, 102.0)], None),  # wider than 1% of mid
+    ],
+)
+def test_quote_half_spread_bps(rows: list[tuple[float, float]], expected: float | None) -> None:
+    source, client = _quote_source(rows)
+    ts = datetime(2020, 3, 2, 15, 31, tzinfo=UTC)
+    got = source.quote_half_spread_bps(
+        "AMAT", ts, max_age=timedelta(seconds=2), max_spread_of_mid=0.01
+    )
+    assert got == (pytest.approx(expected) if expected is not None else None)
+    request = client.get_stock_quotes.call_args.args[0]
+    # alpaca-py stores request times as naive UTC
+    assert request.start == (ts - timedelta(seconds=2)).replace(tzinfo=None)
+    assert request.end == ts.replace(tzinfo=None)
+    assert request.feed == AlpacaFeed.SIP
+
+
+def test_quote_half_spread_rejects_naive_time() -> None:
+    source, client = _quote_source([(99.95, 100.05)])
+    with pytest.raises(ValueError, match="timezone-aware"):
+        source.quote_half_spread_bps(
+            "AMAT",
+            datetime(2020, 3, 2, 15, 31),  # noqa: DTZ001  (deliberately naive)
+            max_age=timedelta(seconds=2),
+            max_spread_of_mid=0.01,
+        )
+    client.get_stock_quotes.assert_not_called()

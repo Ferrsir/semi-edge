@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -68,3 +70,12 @@ def test_gates_pass_a_broad_positive_edge_and_fail_a_few_lucky_days():
 def test_too_few_events_or_days_fails_c3():
     small = _flat([[10.0] * 2 for _ in range(30)])
     assert "C3" in sc.gates(small, small)["failed"]
+
+
+def test_runner_refuses_while_stage_c_is_incomplete(tmp_path: Path) -> None:
+    """F-423..F-426: the runner must not produce a Stage C result from the incomplete engine."""
+    from semiedge.research import run_stage_c
+
+    assert run_stage_c.INCOMPLETE
+    with pytest.raises(SystemExit, match="Stage C is incomplete"):
+        run_stage_c.run(tmp_path, tmp_path / "missing.json", None)

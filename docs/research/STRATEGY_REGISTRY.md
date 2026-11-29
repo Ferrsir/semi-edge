@@ -176,5 +176,5 @@ The lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`) adds H1 to H4.
   commands: `docs/research/LEAD_LAG_RESEARCH_RESULTS.md`.
 
 H2 to H4 remain `PROPOSED`. H2 can now be confirmed only on forward data (its spec was not
-committed before the Stage A report was opened). H3 and H4 can still be confirmed on V, which no
-test has read, if their specs are committed first.
+committed before the Stage A report was opened). H3 and H4 can still be confirmed on V if their specs are committed first:
+no test has read V's 1-minute bars, though earlier strategies read its daily outcomes.

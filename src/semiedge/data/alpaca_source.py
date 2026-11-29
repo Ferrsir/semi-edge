@@ -64,6 +64,35 @@ class AlpacaMarketDataSource:
     ) -> AlpacaMarketDataSource:
         return cls(StockHistoricalDataClient(api_key, secret_key), feed, adjustment)
 
+    def quote_half_spread_bps(
+        self, symbol: str, ts: datetime, *, max_age: timedelta, max_spread_of_mid: float
+    ) -> float | None:
+        """Half-spread in bps of the last NBBO quote in ``[ts - max_age, ts]``, or None.
+
+        None when there is no quote, or the last one is crossed, locked, non-positive or wider than
+        ``max_spread_of_mid`` of its mid (lead-lag plan, Stage C costs).
+        """
+        from alpaca.data.requests import StockQuotesRequest  # noqa: PLC0415
+
+        if ts.tzinfo is None:
+            raise ValueError("quote time must be timezone-aware")
+        response = self.client.get_stock_quotes(
+            StockQuotesRequest(
+                symbol_or_symbols=symbol, start=ts - max_age, end=ts, feed=self._feed
+            )
+        )
+        if isinstance(response, dict):
+            raise ValueError("raw vendor responses are unsupported")
+        df: pd.DataFrame = response.df
+        if df.empty:
+            return None
+        last = df.iloc[-1]
+        bid, ask = float(last["bid_price"]), float(last["ask_price"])
+        mid = (bid + ask) / 2
+        if not (bid > 0 and ask > bid and (ask - bid) <= max_spread_of_mid * mid):
+            return None
+        return 10_000 * (ask - bid) / 2 / mid
+
     def get_daily_bars(
         self, symbols: Sequence[str], start: date, end: date
     ) -> dict[str, pd.DataFrame]:

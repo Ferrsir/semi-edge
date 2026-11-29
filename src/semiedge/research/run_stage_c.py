@@ -37,33 +37,21 @@ from semiedge.research.run_stage_a import (
 )
 from semiedge.research.run_stage_b import DECISION_SHARE, log_opens, relations
 
+# Codex review of #188 at 32da41b: open gaps against the plan's Stage C. H1 has no Stage C run
+# (nothing passed Stage B), so these are fixed before any later use, not now.
+INCOMPLETE = (
+    "F-423 (5% unscorable gate), F-424 (zero-event days in C1), "
+    "F-425 (quotes required), F-426 (reports)"
+)
 MAX_QUOTE_AGE = timedelta(seconds=2)
 MAX_SPREAD_OF_MID = 0.01
-
-
-def quote_half_spread(client: Any, symbol: str, ts: Any) -> float | None:
-    """Half-spread in bps of the last acceptable NBBO quote at or before ``ts`` (plan, Stage C)."""
-    from alpaca.data.enums import DataFeed as AlpacaFeed  # noqa: PLC0415
-    from alpaca.data.requests import StockQuotesRequest  # noqa: PLC0415
-
-    df = client.get_stock_quotes(
-        StockQuotesRequest(
-            symbol_or_symbols=symbol, start=ts - MAX_QUOTE_AGE, end=ts, feed=AlpacaFeed.SIP
-        )
-    ).df
-    if df.empty:
-        return None
-    last = df.iloc[-1]
-    bid, ask = float(last["bid_price"]), float(last["ask_price"])
-    mid = (bid + ask) / 2
-    if not (bid > 0 and ask > bid and (ask - bid) <= MAX_SPREAD_OF_MID * mid):
-        return None
-    return 10_000 * (ask - bid) / 2 / mid
 
 
 def run(
     data_dir: Path, stage_b: Path, quotes: Callable[[str, Any], float | None] | None
 ) -> dict[str, Any]:
+    if INCOMPLETE:
+        raise SystemExit(f"Stage C is incomplete; fix {INCOMPLETE} before any run")
     report = json.loads(stage_b.read_text(encoding="utf-8"))
     if report.get("complete_share") != DECISION_SHARE:
         raise SystemExit("Stage C reads the decision version (v2) of Stage B")
@@ -128,15 +116,18 @@ def main() -> None:
         raise SystemExit("output directory exists; refusing to overwrite")
     quotes = None
     if args.quotes:
-        from alpaca.data.historical import StockHistoricalDataClient  # noqa: PLC0415
-
         from semiedge.config.settings import AppSettings  # noqa: PLC0415
+        from semiedge.data.alpaca_source import AlpacaMarketDataSource  # noqa: PLC0415
 
         key, secret = AppSettings().alpaca_credentials()
-        client = StockHistoricalDataClient(key, secret)
+        source = AlpacaMarketDataSource.from_credentials(
+            key, secret, DataFeed.SIP, Adjustment.SPLIT
+        )
 
         def quotes(sym: str, ts: Any) -> float | None:
-            return quote_half_spread(client, sym, ts)
+            return source.quote_half_spread_bps(
+                sym, ts, max_age=MAX_QUOTE_AGE, max_spread_of_mid=MAX_SPREAD_OF_MID
+            )
 
     report = run(args.data_dir, args.stage_b, quotes)
     args.output.mkdir(parents=True)
