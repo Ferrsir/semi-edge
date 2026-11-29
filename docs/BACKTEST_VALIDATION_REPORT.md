@@ -10,7 +10,7 @@ open. Strategy results are in `docs/research/STRATEGY_REGISTRY.md`.
 | `backtest/engine.py` (daily, next-open) | momentum_v1 (retired) | yes |
 | `backtest/intraday.py` | intraday_v1 | yes (#152) |
 | `backtest/dip.py`, `backtest/intraday_dip.py` | dip_v1, intraday_dip_v1, gap_reversal_v1 | yes (#158) |
-| `orb_inplay`, `closing_momentum`, `skill_follow`, `swing` | later strategies | in PRs #160, #170, #178, #182 |
+| `orb_inplay`, `closing_momentum`, `skill_follow`, `swing` | later strategies | yes (#160, #170, #178, #182) |
 
 ## Checks that exist
 

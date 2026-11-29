@@ -13,8 +13,8 @@ reconcile, log.
 | Validate inputs | Done for daily and intraday caches (schema, sessions, placeholders, splits) | `src/semiedge/data/` | unit and safety tests on `main` |
 | Risk check | Done: independent risk manager (exposure incl. pending orders, halts, earnings block R16) | `src/semiedge/risk/` (T8, #69) | 90 risk tests |
 | Submit (paper) | Paper-only client factory and submission guard on `main`; SIM mode that never submits (#166, merged) | `src/semiedge/safety/` | safety tests |
-| Submit (SIM gateway) | Client IDs, gateway contract and SimGateway: **in review**, Codex PASS at `e5ae00b` after 25 findings fixed | PR #164 | needs owner code-owner approval |
-| Confirm fill | SimGateway fills with backtest parity rules (PR #164); no paper gateway adapter yet | PR #164 | — |
+| Submit (SIM gateway) | Client IDs, gateway contract and SimGateway: **merged** (#164, `7ebdd36`) after Codex review rounds fixing F-183..F-187, F-246..F-281 and F-355 | `src/semiedge/broker/sim.py`, `src/semiedge/execution/client_ids.py` | Codex PASS |
+| Confirm fill | SimGateway fills with backtest parity rules (#164); no paper gateway adapter yet | `src/semiedge/broker/sim.py` | — |
 | Manage position / exit | Not built | issue #23 | — |
 | Reconcile | Not built | issue #22 | — |
 | Schedule | Not built | issue #24 | — |
@@ -27,15 +27,15 @@ reconcile, log.
 - Entry orders after a gap: ADR-019 proposal (PR #190, owner decision). Until decided, the daily
   engine can fill above the risk budget (F-189) and the replays resize in a way no broker order can
   (F-200).
-- Same-day execution contracts (PR #163, F-188): the session-only client-ID store and the order
-  schema cannot yet represent repeated same-session decisions and stop-only protection.
+- Same-day execution spec (#163, merged): F-188 and its follow-ups are resolved; the SIM
+  OrderManager and BAR_CLOSE loop are fully specified for the `intraday_dip` replay family, with
+  three P3 clarifications (F-386..F-388) to fold into the implementation.
 
 ## Next engineering steps, in order
 
-1. Owner approves #164; merge, then #167 on top.
-2. Revise #163 for F-188.
-3. OrderManager and the bar-close SIM loop (#21/#23), then reconciliation (#22) and the
-   scheduler (#24).
+1. Refresh and merge #167 (SIM state DB).
+2. Implement the SIM OrderManager and bar-close loop per `docs/specifications/intraday_execution.md`
+   §9 (#21/#23), then reconciliation (#22) and the scheduler (#24).
 4. Alerts (#26) and the TrueNAS deployment (#27).
 
 A strategy is not required to build and test steps 1 to 4: the SIM loop can run any frozen rule,

@@ -15,18 +15,20 @@ research tooling work; the automated paper-trading loop does not exist yet.
 
 ## Engineering
 
-- Merged in this recovery: #152 (F-179), #158 (F-180), #166 (SIM mode), #176, #157, the recovery
-  audit (#184) and board updates.
-- In review: #164 (SIM gateway, Codex PASS, owner approval), #160/#170/#178/#182 (failed
-  strategies as research records, Codex PASS, owner approval in order), #188 (1-minute data and
-  lead-lag engines), #163 (same-day execution spec, F-188 open), #167 (SIM DB), #190 (ADR-019).
+- Merged in this recovery: #152 (F-179), #158 (F-180), #160, #170, #178, #182 (failed strategies
+  kept as research records), #164 (SIM gateway), #163 (same-day execution spec), #166 (SIM mode),
+  #176, #157, the recovery audit (#184), the governance updates #192/#193, and board updates.
+- In review: #188 (1-minute data and lead-lag engines), #167 (SIM DB), #190 (ADR-019).
 - Execution loop: see `docs/EXECUTION_READINESS_REPORT.md`.
 
 ## Waiting on the owner
 
-1. Approve #160, #170, #178, #182 (in order) and #164.
-2. Decide N1:U16 (F-236): pre-register and test once, forward-test only, or drop.
-3. Decide ADR-019 (PR #190).
+1. Decide N1:U16 (F-236): pre-register and test once, forward-test only, or drop.
+2. Decide ADR-019 (PR #190).
+
+Governance (owner decisions, 2026-11-29): GitHub no longer requires code-owner review or dismisses
+approvals on push. Merges are gated by the required checks and a cross-provider exact-head review;
+safety guards and risk ceilings still need the owner under AGENTS.md rule 2.
 
 ## Next
 
