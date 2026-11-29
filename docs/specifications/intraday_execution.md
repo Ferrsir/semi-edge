@@ -199,3 +199,49 @@ New `EngineConfig` fields, all required and validated: `flatten_cancel_seconds` 
 - The flatten sequence runs when the 15:55 bar never arrives (SIM test with a feed that stops at
   15:50), and every failure path ends in a `PROTECTION` halt with an alert.
 - The parity test prints the excluded sessions and trades.
+
+### 9.6 Revisions after the Codex re-review of `96631c0` (F-346..F-350)
+
+These refine §9.1 to §9.5; where they differ, this section governs.
+
+**F-346: identity end to end.** The ID's kind field is the existing two-letter code (`en`, `pr`,
+`tx`, `fx`), so §9.1's template reads `se1-{ns}-{code}-{YYYYMMDD}-b{kkk}-{SYMBOL}-{attempt}`
+(43 characters at most; daily 38). `next_attempt(kind, session, symbol, bar)` counts attempts
+within one `(kind, session, symbol, bar)` key, starting at 1; a second entry at a later bar is a
+new key with attempt 1, a retry of the same decision is attempt n + 1. `bar` is carried on
+`OrderIntent`, the `orders` row, the `positions` row opened from it, and every protection,
+time-exit and flatten intent derived from that position (they use the position's entry bar), so
+reconciliation can match every broker order to the decision that caused it. Migration adds a
+nullable `bar` to `orders` and `positions`; `NULL` keeps today's daily meaning.
+
+**F-347: stop-only positions through state and risk.** For a same-day strategy with no target:
+`EntryProposal.target`, `PositionRecord.target` and `positions.target` become nullable (SQL
+migration drops `NOT NULL` on `positions.target`; daily strategies still require it and the store
+refuses a daily row without it). The risk manager checks `target > entry_reference` only when a
+target is present. `OrderIntent.order_type` gains `"stop"`, and the store's constraints allow it
+only for kind `protection` with a `stop_price` and no `limit_price`. A migration test opens a
+pre-migration DB, and a round-trip test carries a stop-only position from proposal to closed
+trade.
+
+**F-348: a retried flatten adopts the earlier one first.** Before step 1 of each attempt, the
+engine looks up every earlier `flatten` order for that position by client ID, ingests its fills,
+and if it is still working, requests cancellation and confirms it within
+`flatten_cancel_seconds`. Only then does it re-read the position and send a new flatten (next
+attempt number) for the remaining quantity. A flatten whose status cannot be determined is
+treated as working until the gateway answers; the sequence never sends a second sell while one is
+unresolved, so the no-short guard can never block recovery.
+
+**F-349: entries stop before the flatten.** From the flatten time on, no entry is staged or
+submitted for the session. Step 0 of the flatten sequence, for every symbol: cancel every working
+or unknown entry order, confirm the cancels, ingest any fills they produced, and only then read
+the positions to flatten. An entry that fills during this step is included in the flatten
+quantity because the position is read afterwards.
+
+**F-350: SIM time is feed time.** In SIM the engine clock is the bar feed's time: deadlines are
+measured from bar times, an order becomes executable at the open of the next bar that arrives,
+and the flatten sell fills at the open of the first bar after the flatten time. If the feed ends
+before any such bar (the stopped-feed test), the SIM position is marked at its last close as
+`flatten_no_bar`, the engine raises the `PROTECTION` halt, and the trade is reported separately;
+there is no price to fill against, so none is invented. PAPER uses the wall clock and the
+broker's fills as in §9.4. The acceptance test in §9.5 for a feed that stops at 15:50 therefore
+expects `flatten_no_bar` plus the halt in SIM.
