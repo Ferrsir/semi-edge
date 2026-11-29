@@ -143,3 +143,35 @@ def test_signals_are_recorded_per_day_scorable_or_not():
     assert stats.signals_by_day.sum() == stats.signals
     assert stats.unscorable_by_day[50] > 0
     assert stats.unscorable_by_day.sum() == stats.unscorable
+
+
+def test_failed_original_fits_never_block_rejections():
+    """F-311: a test that failed to fit (t = -inf) stays out of the maximum."""
+    rng = np.random.default_rng(14)
+    tstar = rng.normal(0, 1, (1000, 3))
+    t = np.array([20.0, 0.5, -np.inf])
+    tstar[:, 2] = -np.inf
+    rej = sb.romano_wolf(t, tstar)
+    assert rej.tolist() == [True, False, False]
+
+
+def test_thirty_minute_horizons_have_no_empty_bucket_dummy():
+    """F-312: with h = 30 no decision reaches the last bucket, so it gets no column."""
+    rng = np.random.default_rng(15)
+    stats = sb.day_stats(_inputs(rng, effect=0.5), k=1, h=30)
+    assert "bucket12" not in stats.names
+    assert "bucket11" in stats.names
+    out = sb.test_statistic(stats, sa.bootstrap_days(D, b=20))
+    assert "failed" not in out
+    assert sb.day_stats(_inputs(rng), k=1, h=5).names[-1] == "bucket12"
+
+
+def test_an_undefined_fold_is_a_failed_gate_not_a_crash():
+    """F-313."""
+    rng = np.random.default_rng(16)
+    stats = sb.day_stats(_inputs(rng, effect=0.5), k=1, h=5)
+    days = np.arange(D)
+    empty = days < 10  # warm-up days only: no rows, a singular fit
+    wf = sb.walk_forward(stats, [(empty, days >= 40)])
+    assert wf["passes"] is False
+    assert wf["undefined"] == "singular fold"

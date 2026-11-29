@@ -94,6 +94,8 @@ class DayStats:
     names: list[str]
     signals_by_day: np.ndarray  # F-302: every decision, scorable or not, per day
     unscorable_by_day: np.ndarray
+    signal_mask: np.ndarray  # (days, MINUTES): every signal (decision) of the test
+    scorable_mask: np.ndarray  # (days, MINUTES): the signals whose outcome could be scored
 
 
 def _open_change(log_open: np.ndarray, start: int, h: int) -> np.ndarray:
@@ -141,8 +143,10 @@ def day_stats(inp: TestInputs, k: int, h: int) -> DayStats:
     for start in (1, 3):
         scorable &= ~np.isnan(outcome(inp, h, start))
     bucket = np.minimum(t // BUCKET, N_BUCKETS - 1)
-    dummies = [(bucket == b).astype(float) for b in range(1, N_BUCKETS)]
-    names += [f"bucket{b}" for b in range(1, N_BUCKETS)]
+    last_t = m - 1 - 3 - h  # the latest eligible decision of a full session (definition 9)
+    used = [b for b in range(1, N_BUCKETS) if b * BUCKET <= last_t]  # F-312: no empty dummy
+    dummies = [(bucket == b).astype(float) for b in used]
+    names += [f"bucket{b}" for b in used]
     k_cols = 1 + len(cols) + len(dummies)
     xtx = np.zeros((days, k_cols, k_cols))
     xty = np.zeros((days, k_cols))
@@ -157,7 +161,7 @@ def day_stats(inp: TestInputs, k: int, h: int) -> DayStats:
         xtx[d], xty[d], yty[d] = x.T @ x, x.T @ yy, yy @ yy
     lost = signal & ~scorable
     return DayStats(xtx, xty, yty, rows, int(signal.sum()), int(lost.sum()), ["const", *names],
-                    signal.sum(axis=1), lost.sum(axis=1))  # fmt: skip
+                    signal.sum(axis=1), lost.sum(axis=1), signal, scorable)  # fmt: skip
 
 
 def _cluster(
@@ -222,13 +226,18 @@ def test_statistic(stats: DayStats, draws: np.ndarray) -> dict[str, Any]:
 
 
 def romano_wolf(t: np.ndarray, tstar: np.ndarray, *, alpha: float = 0.05) -> np.ndarray:
-    """One-sided Romano-Wolf stepdown; ``t`` (n,), ``tstar`` (B, n); failed tests t = -inf."""
+    """One-sided Romano-Wolf stepdown; ``t`` (n,), ``tstar`` (B, n).
+
+    A test whose original fit failed has ``t = -inf``: it is never rejected and never enters the
+    maximum (F-311). A refit that failed inside a resample is ``+inf`` in that resample only.
+    """
+    fitted = np.isfinite(t)
     rejected = np.zeros(len(t), dtype=bool)
     while True:
-        remaining = ~rejected
+        remaining = ~rejected & fitted
         if not remaining.any():
             break
-        crit = np.quantile(tstar[:, remaining].max(axis=1), 1 - alpha)
+        crit = np.quantile(tstar[:, remaining].max(axis=1), 1 - alpha, method="higher")
         new = remaining & (t > crit)
         if not new.any():
             break
@@ -253,7 +262,12 @@ def oos_sse(stats: DayStats, train: np.ndarray, test: np.ndarray) -> tuple[float
 
 def walk_forward(stats: DayStats, folds: list[tuple[np.ndarray, np.ndarray]]) -> dict[str, Any]:
     """Per-fold ``1 - SSE_full/SSE_restricted`` and the same with the scored years pooled."""
-    sses = [oos_sse(stats, tr, te) for tr, te in folds]
+    try:
+        sses = [oos_sse(stats, tr, te) for tr, te in folds]
+    except np.linalg.LinAlgError:
+        return {"per_fold": None, "pooled": None, "passes": False, "undefined": "singular fold"}
+    if any(r <= 0 for _, r in sses):
+        return {"per_fold": None, "pooled": None, "passes": False, "undefined": "zero SSE"}
     per_fold = [1.0 - f / r for f, r in sses]
     pooled = 1.0 - sum(f for f, _ in sses) / sum(r for _, r in sses)
     passes = sum(v > 0 for v in per_fold) >= 2 and pooled > 0

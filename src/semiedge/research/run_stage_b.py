@@ -38,6 +38,7 @@ from semiedge.research.run_stage_a import (
 KS = (1, 5)
 HS = (5, 15, 30)
 FOLDS = (((2019,), 2020), ((2019, 2020), 2021), ((2019, 2020, 2021), 2022))
+DECISION_SHARE = 0.95  # version 2 decides (plan change log, 2026-11-29)
 
 
 def log_opens(frames: dict[str, pd.DataFrame], symbols: tuple[str, ...], sessions: list[Any],
@@ -56,7 +57,7 @@ def log_opens(frames: dict[str, pd.DataFrame], symbols: tuple[str, ...], session
 
 def relations(
     panel: sa.Panel, opens: dict[str, np.ndarray], share: float
-) -> Iterator[tuple[str, sb.TestInputs]]:
+) -> Iterator[tuple[str, sb.TestInputs, dict[str, Any]]]:
     """Yield ``(name, TestInputs)`` for the 272 relations of the fixed family."""
     q = panel.returns["QQQ"]
     mpd = panel.minutes_per_day
@@ -65,23 +66,23 @@ def relations(
             if a == b:
                 continue
             f = sa.pair_factor(panel, STOCKS, a, b)
-            ea, _ = sa.residuals(panel.returns[a], q, f, mpd, complete_share=share)
-            eb, _ = sa.residuals(panel.returns[b], q, f, mpd, complete_share=share)
+            ea, ska = sa.residuals(panel.returns[a], q, f, mpd, complete_share=share)
+            eb, skb = sa.residuals(panel.returns[b], q, f, mpd, complete_share=share)
             beta_b = sa.rolling_betas(panel.returns[b], q, f, mpd, complete_share=share)
             factor_opens = np.stack([opens[s] for s in STOCKS if s not in (a, b)])
-            yield f"{a}->{b}", sb.TestInputs(ea, eb, q, f, opens[b], opens["QQQ"], factor_opens,
-                                              beta_b, mpd)  # fmt: skip
+            inp = sb.TestInputs(ea, eb, q, f, opens[b], opens["QQQ"], factor_opens, beta_b, mpd)
+            yield f"{a}->{b}", inp, {"leader": ska, "follower": skb}
     for b in STOCKS:
-        eb, _ = sa.residuals(panel.returns[b], q, None, mpd, complete_share=share)
+        eb, skb = sa.residuals(panel.returns[b], q, None, mpd, complete_share=share)
         beta_b = sa.rolling_betas(panel.returns[b], q, None, mpd, complete_share=share)
         sector = sa.pair_factor(panel, STOCKS, b, b, minimum=11)
         for name, series in (("SECTOR", sector), ("SMH", panel.returns["SMH"])):
-            el, _ = sa.residuals(series, q, None, mpd, complete_share=share)
-            yield f"{name}->{b}", sb.TestInputs(el, eb, q, None, opens[b], opens["QQQ"], None,
-                                                 beta_b, mpd)  # fmt: skip
+            el, skl = sa.residuals(series, q, None, mpd, complete_share=share)
+            inp = sb.TestInputs(el, eb, q, None, opens[b], opens["QQQ"], None, beta_b, mpd)
+            yield f"{name}->{b}", inp, {"leader": skl, "follower": skb}
 
 
-def run(data_dir: Path, share: float) -> dict[str, Any]:
+def run(data_dir: Path, share: float, masks_out: Path) -> dict[str, Any]:
     expected = _committed_hashes()
     _check_inputs(data_dir, (*STOCKS, *INDEXES), expected)
     cal = TradingCalendar("XNYS")
@@ -96,35 +97,44 @@ def run(data_dir: Path, share: float) -> dict[str, Any]:
     years = np.array([s.year for s in sessions])
     tests: list[dict[str, Any]] = []
     tstars: list[np.ndarray] = []
-    for name, inp in relations(panel, opens, share):
+    masks: dict[str, np.ndarray] = {}
+    keep: dict[int, tuple[sb.TestInputs, int, int]] = {}
+    for name, inp, skips in relations(panel, opens, share):
         for k in KS:
             for h in HS:
                 stats = sb.day_stats(inp, k, h)
                 res = sb.test_statistic(stats, draws)  # applies the 5% unscorable gate (F-301)
-                record = {"relation": name, "k": k, "h": h,
+                key = f"{name}|k={k}|h={h}"
+                masks[f"{key}|signal"] = np.packbits(stats.signal_mask)  # F-302: every signal
+                masks[f"{key}|scorable"] = np.packbits(stats.scorable_mask)
+                record = {"relation": name, "k": k, "h": h, "residual_skips": skips,
                           "signals_by_day": stats.signals_by_day.tolist(),
                           "unscorable_by_day": stats.unscorable_by_day.tolist(),
                           **{x: v for x, v in res.items() if x != "tstar"}}  # fmt: skip
                 if "failed" in res:
-                    tstars.append(np.full(len(draws), np.inf))
+                    tstars.append(np.full(len(draws), -np.inf))  # excluded from the max (F-311)
                     record["t"] = -np.inf
                 else:
                     tstars.append(res["tstar"])
-                    masks = [(np.isin(years, tr), years == te) for tr, te in FOLDS]
-                    record["walk_forward"] = sb.walk_forward(stats, masks)
+                    keep[len(tests)] = (inp, k, h)
                 tests.append(record)
+    np.savez_compressed(masks_out, **masks)  # type: ignore[arg-type]  # numpy stub: **kwds
     t = np.array([x["t"] for x in tests])
     rejected = sb.romano_wolf(t, np.stack(tstars, axis=1))
     passed = []
-    for rec, rej in zip(tests, rejected, strict=True):
+    fold_masks = [(np.isin(years, tr), years == te) for tr, te in FOLDS]
+    for i, (rec, rej) in enumerate(zip(tests, rejected, strict=True)):
         rec["romano_wolf_rejected"] = bool(rej)
-        if rej:
+        if rej:  # F-313: folds only for rejected tests, an undefined fold fails the gate
+            inp, k, h = keep[i]
+            rec["walk_forward"] = sb.walk_forward(sb.day_stats(inp, k, h), fold_masks)
             rec["passes_stage_b"] = bool(rec["walk_forward"]["passes"])
             if rec["passes_stage_b"]:
                 passed.append(f"{rec['relation']} k={rec['k']} h={rec['h']}")
     if len(tests) != 1632:  # the fixed family (plan, Stage B)
         raise SystemExit(f"expected 1,632 tests, built {len(tests)}")
     return {"block": [START.isoformat(), END.isoformat()], "complete_share": share,
+            "decision_version": share == DECISION_SHARE,
             "bootstrap": {"resamples": len(draws), "seed": sa.SEED, "unit": "whole days"},
             "folds": [[*f[0], f[1]] for f in FOLDS],
             "tests": len(tests), "rejected": int(rejected.sum()), "passed_stage_b": passed,
@@ -140,7 +150,7 @@ def main() -> None:
         raise SystemExit("output directory exists; refusing to overwrite")
     args.output.mkdir(parents=True)
     for version, share in (("v1", 1.0), ("v2", 0.95)):
-        report = run(args.data_dir, share)
+        report = run(args.data_dir, share, args.output / f"stage_b_{version}_signal_masks.npz")
         (args.output / f"stage_b_{version}.json").write_text(
             json.dumps(report, default=float), encoding="utf-8"
         )
