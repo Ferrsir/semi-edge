@@ -137,3 +137,65 @@ New `EngineConfig` fields (all required, validated): `bar_settle_seconds` (≥ 5
 4. The dashboard `--source sim`.
 5. `AlpacaPaperGateway` same-day support, plus the documented manual paper check that Alpaca accepts
    `day` market entries and `day` OCO/stop exits (§6.3), recorded as an ADR.
+
+## 9. Revisions for F-188 (Codex review of `0828206`, #172)
+
+These sections are normative and replace anything above that conflicts with them.
+
+### 9.1 Client IDs and the store key for repeated same-session decisions
+
+- The ID gains the decision bar: `se-{ns}-{kind}-{YYYYMMDD}-b{kkk}-{SYMBOL}-{attempt}`, where
+  `kkk` is the zero-padded 5-minute bar index `k` of the decision (000..077). Daily strategies keep
+  the existing form without the `b{kkk}` part; the parser accepts both forms and returns `bar=None`
+  for the daily form. Both fit in Alpaca's 48-character limit (the longest same-day ID, with a
+  10-character symbol and attempt 99, is 42 characters).
+- The store's uniqueness key for an entry intent becomes `(session, symbol, bar)`, with `bar=NULL`
+  for daily intents, so a symbol can be entered again later in the same session after its first
+  round trip closed. A second entry intent for a symbol is refused while an earlier position or
+  open order for that symbol exists (one position per symbol, as the backtests).
+- Migration: a new nullable `bar` column on `orders`; existing rows keep `NULL`; the daily
+  uniqueness rule is unchanged for `NULL` rows. A migration test opens a pre-migration DB.
+
+### 9.2 Protection without a target
+
+- `OrderRequest` gains `order_type="stop"` for a simple protective SELL with `stop_price` set and
+  no `limit_price`; it is allowed only as kind `protection` for a same-day strategy with no target.
+  Its fill rule in SIM matches the backtests: a gap through the stop fills at the open, otherwise
+  at the stop, slippage applied.
+- Strategies with a finite target keep the `day` OCO.
+
+### 9.3 What happens when the last bar is missing (normative), and parity
+
+- Live behaviour (SIM and PAPER) is normative: the flatten is triggered by the clock (§9.4), not by
+  the arrival of the last bar, and the position is sold at the next available price.
+- The backtests stand in the last known close when the last bar is missing. The two cannot agree
+  on those days, so the parity acceptance test (§7) compares SIM and backtest trade lists only on
+  sessions whose flatten bar exists for every traded symbol, and reports how many sessions and
+  trades it excluded. On the excluded days the SIM result is the one that would have happened.
+
+### 9.4 Clock-triggered flatten
+
+At the flatten time (15:55 on a full day, `close - 5 minutes` on an early close), whether or not
+that bar has arrived, for every open position:
+
+1. request cancellation of its protective order(s);
+2. confirm the cancel within `flatten_cancel_seconds` (re-reading the order until it is
+   terminal); a protective order that filled meanwhile closes the position and ends the sequence;
+3. re-read the position from the gateway;
+4. send a market `day` SELL for exactly the remaining quantity and confirm its fill within
+   `flatten_fill_seconds`.
+
+If a cancel is not confirmed, or the sell is rejected or unfilled within its time, the engine
+raises a `PROTECTION` halt, alerts, and retries the whole sequence until `close - 1 minute`. A
+position still open after `close - 1 minute` stays a `PROTECTION` halt that only the owner clears.
+New `EngineConfig` fields, all required and validated: `flatten_cancel_seconds` (5..60),
+`flatten_fill_seconds` (5..120).
+
+### 9.5 Acceptance additions
+
+- Two entries in one symbol and session produce two distinct IDs and two store rows; a third
+  while the second is open is refused.
+- A stop-only protection order round-trips through SimGateway and the paper gateway's guards.
+- The flatten sequence runs when the 15:55 bar never arrives (SIM test with a feed that stops at
+  15:50), and every failure path ends in a `PROTECTION` halt with an alert.
+- The parity test prints the excluded sessions and trades.
