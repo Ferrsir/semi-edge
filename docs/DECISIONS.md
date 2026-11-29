@@ -136,3 +136,11 @@ skill's rules are re-implemented from its documentation on Alpaca SIP bars; its 
 data stay out of SEMI-EDGE (ground rule 6). Candidates may hold overnight or for three sessions,
 which sets ADR-010's same-day rule aside for those candidates only. Risk limits are unchanged,
 and `config/universe.yaml` is unchanged until a candidate passes.
+
+ADR-016 (2026-11-14, #162): same-day strategies need intraday entries, same-day protection and a
+15:55 flatten, which the opg-only order lifecycle (phase2-4 §6.3) cannot express. The owner also
+wants the dashboard to show paper trading. Decision: one execution path with two gateways, a
+`SimGateway` (new `sim` mode: live 5-minute bars, simulated fills, zero broker calls, its own state
+DB) and `AlpacaPaperGateway`, both writing the same state rows so the dashboard shows them the same
+way (`docs/specifications/intraday_execution.md`). A strategy enters SIM or PAPER only after a
+passing pre-registered backtest or an explicit owner ADR.
