@@ -347,3 +347,21 @@ store accepts `canceled` with a positive filled quantity (as it does for partial
 drawdown peak is updated only from session-close equity, matching the replays; intraday highs do
 not raise the peak. The daily-loss check is unchanged. A test drives an intraday rise and
 retracement and asserts that SIM and the replay make the same entry decisions.
+
+### 9.10 Revisions after the Codex re-review of `d1380d1` (F-371..F-373)
+
+**F-371: drawdown cadence comes from the strategy too.** The replay families differ:
+`intraday.replay` tests intraday equity against a close-based peak, `intraday_dip.replay` tests
+only at the session close. Each adapter declares the cadence its replay uses
+(`drawdown_check: "intraday" | "close"`), and the risk manager applies that one; the peak is
+always updated from session-close equity. This replaces the single rule of §9.9 (F-369).
+
+**F-372: the missing-flatten cutoff is the bar deadline, not the session close.** "No bar arrives"
+in §9.9 (F-366) means no bar of that symbol by the end of the session's last bar plus
+`bar_late_seconds` (the §9.8 deadline). A last bar delivered within that window prices the flatten
+normally; only after it does the `flatten_no_bar` path apply.
+
+**F-373: sequencing in bar terms.** For a session of `n` bars (78 on a full day), the flatten
+sequence runs after BAR_CLOSE has finished bar `n - 2`, at `close - 5 minutes` plus
+`bar_settle_seconds`, and the flatten fills at bar `n - 1`'s open. §9.9's "bar 76" and "15:55" are
+the full-day case of this rule.
