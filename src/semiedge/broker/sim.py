@@ -52,6 +52,7 @@ from semiedge.risk.types import OrderSide
 
 _NEW_YORK = ZoneInfo("America/New_York")
 BAR = timedelta(minutes=5)  # the SIM consumes completed 5-minute bars
+MIN_PRICE = 0.0001  # F-281: no US equity trades below this; keeps price ratios finite
 MAX_PRICE = 10_000_000.0  # no US equity trades near this; keeps notionals and marks finite
 MAX_BALANCE = 1e15  # far above any paper account; keeps settlement and equity finite
 MAX_QTY = 1_000_000_000  # with MAX_PRICE every notional, balance and mark stays finite (F-261)
@@ -329,7 +330,7 @@ class SimGateway:
         if req.qty > MAX_QTY:
             raise OrderRejected("quantity is implausibly large", duplicate_client_order_id=False)
         for level in (req.stop_price, req.limit_price):  # F-271: protection prices are bounded too
-            if level is not None and not (math.isfinite(level) and 0 < level <= MAX_PRICE):
+            if level is not None and not (math.isfinite(level) and MIN_PRICE <= level <= MAX_PRICE):
                 raise OrderRejected("price is implausible", duplicate_client_order_id=False)
         if req.time_in_force != "day" or (
             req.order_class == "simple" and req.order_type != "market"
@@ -450,6 +451,8 @@ def _check_bar(bar: SimBar) -> None:
         raise ValueError("bar prices must be finite and positive")
     if max(prices) > MAX_PRICE:  # F-253: no equity trades here; overflow-safe accounting
         raise ValueError("bar price is implausibly large")
+    if min(prices) < MIN_PRICE:  # F-281
+        raise ValueError("bar price is implausibly small")
     if not (lo <= min(o, c) and h >= max(o, c)):
         raise ValueError("bar high/low must contain open and close")
     if not (isinstance(v, int | float) and math.isfinite(v) and v >= 0):

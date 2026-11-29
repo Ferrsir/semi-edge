@@ -416,7 +416,7 @@ def test_an_implausible_price_is_refused_before_it_can_overflow_accounting():
 def test_quantities_that_could_overflow_accounting_are_refused(model):
     """F-261 (Codex, 01c053c): 10**302 shares at 1e-300 cost $100 but overflow on any sale."""
     gw, _ = _gw(model)
-    gw.on_bar(_k(0), {"NVDA": _bar(1e-300)})
+    gw.on_bar(_k(0), {"NVDA": _bar(1.0)})
     huge = OrderRequest(_cid("entry"), "NVDA", OrderSide.BUY, 10**302, "market", "day")
     with pytest.raises(OrderRejected, match="implausibly large"):
         gw.send_order(huge)
@@ -432,3 +432,15 @@ def test_protection_prices_are_bounded_like_bar_prices():
     with pytest.raises(ValueError, match="finite"):
         _oco(target=float("inf"), stop=99.0)  # refused by the gateway contract itself
     assert math.isfinite(gw.get_account_snapshot().equity)
+
+
+def test_a_sub_cent_fraction_price_is_refused():
+    """F-281 (Codex, edd1588): a 1e-320 entry made the snapshot's P&L ratio overflow."""
+    gw, _ = _gw()
+    with pytest.raises(ValueError, match="implausibly small"):
+        gw.on_bar(_k(0), {"NVDA": _bar(1e-320)})
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0)})
+    gw.send_order(_buy())
+    gw.on_bar(_k(1), {"NVDA": _bar(100.0)})
+    with pytest.raises(OrderRejected, match="implausible"):
+        gw.send_order(_oco(target=102.0, stop=1e-9))
