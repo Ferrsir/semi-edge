@@ -313,3 +313,37 @@ so each session's SIM-versus-backtest comparison starts both from the backtest's
 start-of-session account (cash, settled cash, day-trade count, halt state). A session excluded
 under §9.3 therefore cannot change the comparison of any later session. The test reports, per
 session, the trade-list match and the excluded sessions.
+
+### 9.9 Revisions after the Codex re-review of `52a4c37` (F-366..F-370)
+
+**F-370 and F-357: the entry fill rule comes from the strategy.** Same-day strategies do not share
+one entry rule (intraday_v1 tests risk on the slipped fill with a minimum-risk threshold; the
+intraday_dip family refuses opens through the stop or at the target). Each strategy adapter (§1)
+therefore exposes the same fill function its backtest uses (`entry_fill(bar, signal, slippage)`
+returning a price or a refusal reason), and SimGateway calls it at the fill bar. §9.8's universal
+gap rule is replaced by this. Parity then holds per strategy by construction, and a test asserts
+the adapter calls the backtest module's own function.
+
+**F-366: a flatten whose bar is missing.** The flatten sell stays working. It fills at the open of
+the next bar of that symbol in the same session (slippage applied), recorded as `flatten_late`.
+If no bar of that symbol arrives before the session close (or the replay ends), the position is
+marked at its last close as `flatten_no_bar`, the `PROTECTION` halt is raised, and the order stays
+working into the next session's first bar, where it fills at the open; the halt is cleared only
+by the owner. The "next bar only" rule of §9.7 applies to entries, not to flatten sells.
+
+**F-367: bar 76 is processed before the flatten.** The flatten sequence starts only after BAR_CLOSE
+has finished bar 76 (its fills, protection checks and exits), that is at 15:55 plus
+`bar_settle_seconds`. If bar 76 is late, the sequence waits until 15:55 plus `bar_late_seconds`,
+then processes whatever bar 76 data exists, then flattens. A protective stop crossed in bar 76 is
+therefore booked as a stop exit before any cancellation.
+
+**F-368: a reduced fill ends as canceled with a partial quantity.** Under §9.8's SIM-only interim
+rule, an entry for 100 shares that the caps reduce to 80 is reported as a fill of 80 followed by
+cancellation of the remaining 20: terminal status `canceled` with `filled_qty = 80`, the same
+shape as a broker partial fill that is then canceled. Protection is sized to the filled 80. The
+store accepts `canceled` with a positive filled quantity (as it does for partial fills today).
+
+**F-369: drawdown is measured at the session close.** For same-day strategies the risk manager's
+drawdown peak is updated only from session-close equity, matching the replays; intraday highs do
+not raise the peak. The daily-loss check is unchanged. A test drives an intraday rise and
+retracement and asserts that SIM and the replay make the same entry decisions.
