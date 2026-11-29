@@ -5,11 +5,13 @@ Two independent conditions are both unmet.
 
 ## Condition 1: a strategy that passed its tests
 
-None has. Eleven strategies were specified and tested before their results were read; all failed
-(`docs/research/STRATEGY_REGISTRY.md`). dip_v1 passed its own holdout and then failed its
-replication on unseen symbols. The lead-lag program (H1) is in Stage B; its descriptive Stage A
-showed no cross-stock correlation beyond the same minute for the well-measured pairs
-(`docs/research/LEAD_LAG_RESEARCH_RESULTS.md`).
+None has. Of the eleven strategies in `docs/research/STRATEGY_REGISTRY.md`, nine were tested
+against pre-registered gates and FAILED, and two are RETIRED (momentum_v1, which never had a
+pre-registered test, and closing_momentum_v1, which was superseded before it ran). dip_v1 passed
+its own holdout and then failed its replication on unseen symbols. The lead-lag program (H1) is in
+Stage B. Its descriptive Stage A found strong same-minute co-movement and, for the well-covered
+pairs, no positive correlation one minute later: 24 of 59 show a small negative next-minute
+reversal and the rest include zero (`docs/research/LEAD_LAG_RESEARCH_RESULTS.md`).
 
 Before paper orders, a candidate also needs a frozen forward SIM ledger with a fixed duration and
 pass rule (the lead-lag plan specifies 120 sessions).
@@ -23,7 +25,7 @@ reconciliation, the scheduler and alerts are open.
 
 - Paper-only broker access with a guarded client factory, and a SIM mode that can never submit.
 - The risk manager and the state store.
-- The SIM gateway (PR #164), pending the owner's approval.
+- The SIM gateway (#164, merged).
 - Historical data with validation, and the research tooling to test new hypotheses honestly.
 
 ## What would change this report

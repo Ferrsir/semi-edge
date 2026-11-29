@@ -18,8 +18,10 @@ open. Strategy results are in `docs/research/STRATEGY_REGISTRY.md`.
   `test_signals_never_read_later_bars`).
 - Fills: next-bar open plus slippage; an open at or below the stop cancels the entry (ADR-008).
 - Risk at the fill: an actual-fill cap in every replay (F-179 #152, F-180 #158, swing tests on #182).
-- Data: placeholder bars masked (the SMCI delisting bars that once produced +363R trades), with a
-  shared rule now in `semiedge.data.quality` (PR #188); intraday gaps reported, no trades after a gap.
+- Data: placeholder bars (the SMCI delisting bars that once produced +363R trades) are masked in
+  every engine except `intraday_v1`, whose `_grid` keeps zero-volume bars (F-195); a shared rule now
+  lives in `semiedge.data.quality` (PR #188) and new code must use it. Intraday gaps are reported,
+  with no trades after a gap.
 - Labels on every report: survivorship-biased universe, no earnings blackout, price returns only.
 
 ## Defects found in the 2026-11-28/29 recovery and fixed
