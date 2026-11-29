@@ -377,3 +377,33 @@ protective exits with it instead of the shared rule in §4. The adapter is the s
 both fill rules, so SIM reproduces each family's prices and reasons by construction. Acceptance
 adds one parity case per family for a bar that opens above the target and one for a bar that opens
 below the stop.
+
+### 9.12 Scope of parity and portfolio policy (Codex re-review of `f7eb35e`, F-381..F-385)
+
+Exact parity is promised for one replay family only: the `intraday_dip.replay` family, which
+`intraday_dip_v1`, `gap_reversal_v1`, `orb_inplay_v1`, `closing_momentum_v2` and the
+`skill_follow_v1` intraday candidates use. `intraday_v1` (FAILED and retired) has its own replay
+with different targets, daily-loss timing, trigger consumption, fill order and exposure valuation;
+it is out of scope for SIM parity. A future strategy outside the family needs its own adapter
+section before it can run in SIM.
+
+For the family, the SIM decision step does not re-implement portfolio policy; it calls the
+replay's own functions through the adapter, so each rule holds by construction:
+
+- **F-381 targets:** the position's stop and target are the signal's (`Signal.stop`,
+  `Signal.target`), fixed at the decision, not recomputed from the fill.
+- **F-382 daily loss:** checked only at a bar that has signals and no drawdown halt, against
+  start-of-session equity, and latched for the rest of the session (the replay's rule).
+- **F-383 triggers:** every signal at bar k is a candidate unless its symbol is held or pending;
+  there is no per-setup consumption memory in this family, so repeated same-symbol entries (§9.1)
+  follow from the signals alone.
+- **F-384 fill order:** entries pending for the same bar fill in ascending symbol order, so a cash
+  cap binds the same way as in the replay.
+- **F-385 exposure:** admission uses the replay's `_admit`: held positions valued at their fill
+  cost, pending entries at the signal close, with the position-count, risk, position, gross, cash
+  and PDT limits it already applies.
+
+The shared risk manager still runs. In live SIM and in PAPER it is binding, because a safety
+check outranks parity; in the parity acceptance test it runs report-only, and every refusal it
+would add beyond the replay's is listed as a parity deviation rather than silently changing the
+trade list. Acceptance adds one parity case per policy above.
