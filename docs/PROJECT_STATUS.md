@@ -7,22 +7,20 @@ research tooling work; the automated paper-trading loop does not exist yet.
 
 ## Research
 
-- Eleven strategies registered: nine FAILED their pre-registered tests, two are RETIRED
-  (`docs/research/STRATEGY_REGISTRY.md`).
-- Lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`, PR #188): 1-minute data for
-  2019-2022 fetched and validated; Stage A (descriptive) done; Stage B (1,632 tests with
-  Romano-Wolf correction) passed its independent engine review (Codex PASS at `1c4784b`); its
-  version 1 run finished and its version 2 run (the decision version) was stopped by low memory and
-  is to be rerun. Neither run is in the results document yet; the decision run will be recorded
-  there when it completes.
-  Results: `docs/research/LEAD_LAG_RESEARCH_RESULTS.md`.
+- Twelve hypotheses tested so far, none passed: nine strategies FAILED their pre-registered tests,
+  two are RETIRED, and lead-lag H1 FAILED (`docs/research/STRATEGY_REGISTRY.md`).
+- Lead-lag H1 (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`, #188): on 1-minute bars for 2019-2022,
+  0 of 1,632 tests survive the Romano-Wolf correction in the decision version, so Stage C and V do
+  not run and V stays unread (`docs/research/LEAD_LAG_RESEARCH_RESULTS.md`). H2 can now only be
+  confirmed on forward data; H3 and H4 can still use V if their specs come first.
 
 ## Engineering
 
 - Merged in this recovery: #152 (F-179), #158 (F-180), #160, #170, #178, #182 (failed strategies
   kept as research records), #164 (SIM gateway), #163 (same-day execution spec), #166 (SIM mode),
-  #176, #157, the recovery audit (#184), the governance updates #192/#193, and board updates.
-- In review: #188 (1-minute data and lead-lag engines), #167 (SIM DB), #190 (ADR-019).
+  #176, #157, #167 (SIM state DB), #188 (1-minute data and lead-lag engines), #190 (ADR-019
+  accepted), #191 (these reports), the recovery audit (#184), the governance updates #192/#193,
+  and board updates.
 - Execution loop: see `docs/EXECUTION_READINESS_REPORT.md`.
 
 ## Waiting on the owner
@@ -35,5 +33,4 @@ safety guards and risk ceilings still need the owner under AGENTS.md rule 2.
 
 ## Next
 
-Finish the lead-lag program (Stage B, then C and V if anything passes), build the SIM execution
-loop, then reconciliation, scheduler, alerts and the TrueNAS deployment.
+Write the H3 and H4 specs before any of their statistics, build the SIM execution loop, then reconciliation, scheduler, alerts and the TrueNAS deployment.
