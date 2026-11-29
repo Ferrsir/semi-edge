@@ -17,7 +17,7 @@ failed refit counts as +inf. The Romano-Wolf stepdown is :func:`romano_wolf`.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -91,7 +91,9 @@ class DayStats:
     rows: np.ndarray  # (days,)
     signals: int
     unscorable: int
-    names: list[str] = field(default_factory=list)
+    names: list[str]
+    signals_by_day: np.ndarray  # F-302: every decision, scorable or not, per day
+    unscorable_by_day: np.ndarray
 
 
 def _open_change(log_open: np.ndarray, start: int, h: int) -> np.ndarray:
@@ -153,21 +155,34 @@ def day_stats(inp: TestInputs, k: int, h: int) -> DayStats:
         )
         yy = y[d, sel]
         xtx[d], xty[d], yty[d] = x.T @ x, x.T @ yy, yy @ yy
-    return DayStats(xtx, xty, yty, rows, int(signal.sum()), int((signal & ~scorable).sum()),
-                    ["const", *names])  # fmt: skip
+    lost = signal & ~scorable
+    return DayStats(xtx, xty, yty, rows, int(signal.sum()), int(lost.sum()), ["const", *names],
+                    signal.sum(axis=1), lost.sum(axis=1))  # fmt: skip
 
 
 def _cluster(
-    xtx: np.ndarray, xty: np.ndarray, weights: np.ndarray, groups: int
+    xtx: np.ndarray, xty: np.ndarray, weights: np.ndarray, rows: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Batched beta and CR1 day-clustered se of coefficient 1 for each weight vector (B, days)."""
+    """Batched beta and CR1 day-clustered se of coefficient 1 for each weight vector (B, days).
+
+    CR1 = G/(G-1) * (N-1)/(N-K), with N the weighted observations and G the populated day copies
+    of each sample (F-303). A sample with N < MIN_ROWS or G < 2 is a failed fit (F-304).
+    """
     k = xtx.shape[1]
     flat = xtx.reshape(len(xtx), k * k)
     a = (weights @ flat).reshape(-1, k, k)
     b = weights @ xty
+    n_obs = weights @ rows
+    g = (weights * (rows > 0)).sum(axis=1)  # each drawn copy of a populated day is a cluster
     beta = np.full((len(weights), k), np.nan)
     se = np.full(len(weights), np.nan)
-    ok = np.isfinite(a).all(axis=(1, 2)) & (np.linalg.matrix_rank(a) == k)
+    ok = (
+        np.isfinite(a).all(axis=(1, 2))
+        & (np.linalg.matrix_rank(a) == k)
+        & (n_obs >= MIN_ROWS)
+        & (g >= 2)
+        & (n_obs > k)
+    )
     if not ok.any():
         return beta, se
     beta[ok] = np.linalg.solve(a[ok], b[ok][..., None])[..., 0]
@@ -177,7 +192,8 @@ def _cluster(
     cu = xty @ u.T  # (days, B_ok): u . c_d
     mu = flat @ np.einsum("bi,bj->bij", u, beta[ok]).reshape(ok.sum(), k * k).T  # u' M_d beta
     score = cu - mu
-    var = (weights[ok].T * score * score).sum(axis=0) * groups / max(groups - 1, 1)
+    cr1 = g[ok] / (g[ok] - 1) * (n_obs[ok] - 1) / (n_obs[ok] - k)
+    var = (weights[ok].T * score * score).sum(axis=0) * cr1
     se[ok] = np.sqrt(var)
     return beta, se
 
@@ -185,16 +201,19 @@ def _cluster(
 def test_statistic(stats: DayStats, draws: np.ndarray) -> dict[str, Any]:
     """Point T and the null-centred bootstrap T* for the leader coefficient."""
     days = len(stats.rows)
-    groups = int((stats.rows > 0).sum())
+    rows = stats.rows.astype(float)
+    share = stats.unscorable / stats.signals if stats.signals else 1.0
     base = {"rows": int(stats.rows.sum()), "signals": stats.signals,
-            "unscorable": stats.unscorable}  # fmt: skip
+            "unscorable": stats.unscorable, "unscorable_share": share}  # fmt: skip
     if base["rows"] < MIN_ROWS:
         return {**base, "failed": "fewer than 500 scorable observations"}
-    beta, se = _cluster(stats.xtx, stats.xty, np.ones((1, days)), groups)
+    if share > MAX_UNSCORABLE:  # F-301: definition 10's gate, inside the engine
+        return {**base, "failed": f"{share:.1%} of signals unscorable (over 5%)"}
+    beta, se = _cluster(stats.xtx, stats.xty, np.ones((1, days)), rows)
     if not (np.isfinite(beta[0, 1]) and np.isfinite(se[0]) and se[0] > 0):
         return {**base, "failed": "singular design"}
     weights = np.stack([np.bincount(idx, minlength=days) for idx in draws]).astype(float)
-    bstar, sestar = _cluster(stats.xtx, stats.xty, weights, groups)
+    bstar, sestar = _cluster(stats.xtx, stats.xty, weights, rows)
     with np.errstate(invalid="ignore", divide="ignore"):
         tstar = (bstar[:, 1] - beta[0, 1]) / sestar
     tstar[~np.isfinite(tstar)] = np.inf  # a failed refit only makes rejection harder
@@ -217,8 +236,8 @@ def romano_wolf(t: np.ndarray, tstar: np.ndarray, *, alpha: float = 0.05) -> np.
     return rejected
 
 
-def oos_r2_increment(stats: DayStats, train: np.ndarray, test: np.ndarray) -> float:
-    """``1 - SSE_full / SSE_restricted`` on the test days, both fitted on the train days."""
+def oos_sse(stats: DayStats, train: np.ndarray, test: np.ndarray) -> tuple[float, float]:
+    """Test-day SSE of the full and the restricted (no z_leader) model, fitted on train days."""
 
     def sse(cols: np.ndarray) -> float:
         a = stats.xtx[train][:, cols][:, :, cols].sum(0)
@@ -229,6 +248,13 @@ def oos_r2_increment(stats: DayStats, train: np.ndarray, test: np.ndarray) -> fl
         return float(stats.yty[test].sum() - 2 * beta @ c + beta @ m @ beta)
 
     k = stats.xtx.shape[1]
-    full = np.arange(k)
-    restricted = np.array([i for i in range(k) if i != 1])
-    return 1.0 - sse(full) / sse(restricted)
+    return sse(np.arange(k)), sse(np.array([i for i in range(k) if i != 1]))
+
+
+def walk_forward(stats: DayStats, folds: list[tuple[np.ndarray, np.ndarray]]) -> dict[str, Any]:
+    """Per-fold ``1 - SSE_full/SSE_restricted`` and the same with the scored years pooled."""
+    sses = [oos_sse(stats, tr, te) for tr, te in folds]
+    per_fold = [1.0 - f / r for f, r in sses]
+    pooled = 1.0 - sum(f for f, _ in sses) / sum(r for _, r in sses)
+    passes = sum(v > 0 for v in per_fold) >= 2 and pooled > 0
+    return {"per_fold": per_fold, "pooled": pooled, "passes": passes}

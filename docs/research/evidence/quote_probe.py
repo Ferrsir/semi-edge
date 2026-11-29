@@ -13,8 +13,12 @@ from semiedge.config.settings import AppSettings
 settings = AppSettings()
 key, secret = settings.alpaca_credentials()
 client = StockHistoricalDataClient(key, secret)
-for symbol, day in (("NVDA", "2019-03-05"), ("ASML", "2019-03-05"), ("NVDA", "2021-06-15"),
-                    ("SMCI", "2020-09-15")):
+for symbol, day in (
+    ("NVDA", "2019-03-05"),
+    ("ASML", "2019-03-05"),
+    ("NVDA", "2021-06-15"),
+    ("SMCI", "2020-09-15"),
+):
     start = datetime.fromisoformat(f"{day}T15:00:00").replace(tzinfo=UTC)
     end = start.replace(minute=1)
     try:
@@ -22,6 +26,6 @@ for symbol, day in (("NVDA", "2019-03-05"), ("ASML", "2019-03-05"), ("NVDA", "20
             StockQuotesRequest(symbol_or_symbols=symbol, start=start, end=end, feed="sip")
         )
         df = resp.df
-        print(symbol, day, "quotes in one minute:", len(df), "columns:", list(df.columns)[:8])
+        print(symbol, day, "quotes in one minute:", len(df), "columns:", list(df.columns)[:8])  # noqa: T201
     except Exception as exc:  # vendor text may carry URLs; print the type only
-        print(symbol, day, "FAILED:", type(exc).__name__)
+        print(symbol, day, "FAILED:", type(exc).__name__)  # noqa: T201

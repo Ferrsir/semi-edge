@@ -23,7 +23,7 @@ def _inputs(rng, effect=0.0, k=1, delay=3):
     log_open_b = np.cumsum(step, axis=1)
     log_open_q = np.cumsum(q, axis=1)
     beta = np.zeros((D, 2))
-    return sb.TestInputs(e_l, e_b, q, None, log_open_b, log_open_q, None, beta, FULL)
+    return sb.TestInputs(e_l, e_b, q, None, log_open_b, log_open_q, None, beta, FULL.copy())
 
 
 def test_window_sum_and_standardise_use_only_the_past():
@@ -59,14 +59,15 @@ def test_a_planted_effect_gives_a_large_positive_t_and_the_null_does_not():
 def test_clustered_se_matches_a_direct_row_level_computation():
     rng = np.random.default_rng(4)
     stats = sb.day_stats(_inputs(rng, effect=0.2), k=1, h=5)
-    beta, se = sb._cluster(stats.xtx, stats.xty, np.ones((1, D)), int((stats.rows > 0).sum()))
+    beta, se = sb._cluster(stats.xtx, stats.xty, np.ones((1, D)), stats.rows.astype(float))
     a = stats.xtx.sum(0)
     b = stats.xty.sum(0)
     direct = np.linalg.solve(a, b)
     np.testing.assert_allclose(beta[0], direct)
     scores = stats.xty - stats.xtx @ direct
     g = int((stats.rows > 0).sum())
-    meat = scores.T @ scores * g / (g - 1)
+    n, k = int(stats.rows.sum()), a.shape[0]
+    meat = scores.T @ scores * g / (g - 1) * (n - 1) / (n - k)  # full CR1
     ainv = np.linalg.inv(a)
     assert se[0] == pytest.approx(np.sqrt((ainv @ meat @ ainv)[1, 1]))
 
@@ -98,3 +99,47 @@ def test_rows_never_cross_the_session_end():
     stats = sb.day_stats(inp, k=1, h=30)
     # eligible t: 5..(210-1-3-30) -> 172 decisions per day after the 20-day warm-up
     assert stats.rows.max() <= 172
+
+
+def test_walk_forward_finds_a_real_effect_out_of_sample_and_not_a_null():
+    rng = np.random.default_rng(9)
+    stats = sb.day_stats(_inputs(rng, effect=0.5), k=1, h=5)
+    days = np.arange(D)
+    folds = [(days < 40, (days >= 40) & (days < 53)), (days < 53, (days >= 53) & (days < 66)),
+             (days < 66, days >= 66)]  # fmt: skip
+    wf = sb.walk_forward(stats, folds)
+    assert wf["passes"]
+    assert wf["pooled"] > 0
+    null = sb.walk_forward(sb.day_stats(_inputs(np.random.default_rng(10)), k=1, h=5), folds)
+    assert null["pooled"] < 0.01
+
+
+def test_the_unscorable_gate_is_enforced_in_the_engine():
+    """F-301: over 5% unscorable signals fails the test even when T would be large."""
+    rng = np.random.default_rng(11)
+    inp = _inputs(rng, effect=0.5)
+    inp.log_open_b[:, 300:340] = np.nan  # many outcomes cannot be scored
+    out = sb.test_statistic(sb.day_stats(inp, k=1, h=5), sa.bootstrap_days(D, b=20))
+    assert out["failed"].endswith("unscorable (over 5%)")
+    assert out["unscorable_share"] > 0.05
+
+
+def test_a_resample_under_500_rows_is_a_failed_refit():
+    """F-304: the row minimum applies to every bootstrap refit (counted as +inf)."""
+    rng = np.random.default_rng(12)
+    stats = sb.day_stats(_inputs(rng, effect=0.5), k=1, h=5)
+    one_day = np.zeros((1, D))
+    one_day[0, 30] = 1.0  # a sample holding a single populated day: N < 500 and G < 2
+    _, se = sb._cluster(stats.xtx, stats.xty, one_day, stats.rows.astype(float))
+    assert np.isnan(se[0])
+
+
+def test_signals_are_recorded_per_day_scorable_or_not():
+    """F-302: every decision is in the per-day record before outcomes are filtered."""
+    rng = np.random.default_rng(13)
+    inp = _inputs(rng)
+    inp.log_open_b[50, 300:] = np.nan
+    stats = sb.day_stats(inp, k=1, h=5)
+    assert stats.signals_by_day.sum() == stats.signals
+    assert stats.unscorable_by_day[50] > 0
+    assert stats.unscorable_by_day.sum() == stats.unscorable
