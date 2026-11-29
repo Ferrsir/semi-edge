@@ -282,3 +282,34 @@ matching the backtests' `_try_fill`. SimGateway (#164) changes accordingly: an e
 fill on its first bar after submission is expired, and a test covers it. Parity then needs no
 exclusion for missing entry bars; §9.3's exclusion stays only for missing flatten bars, whose live
 outcome differs by design.
+
+### 9.8 Revisions after the Codex re-review of `00ba761` (F-356..F-359)
+
+**F-356: SIM deadlines are bar deadlines.** In SIM (replay and live), a fill becomes known when the
+bar that prices it completes. So in SIM, `flatten_fill_seconds` and the `close - 1 minute` check
+are measured from the completion of the bar that should price the order: the flatten sell priced at
+bar 77's open is confirmed when bar 77 completes, and is late only if that bar has not arrived by
+its end plus `bar_late_seconds` (then §9.7's stall rule applies). PAPER keeps the wall-clock
+deadlines of §9.4, because the broker reports fills as they happen.
+
+**F-357: the gap refusal belongs to the entry, not to a flatten.** Every same-day entry request
+carries its planned stop and (if any) target. SimGateway applies the backtests' rule at the fill
+bar: if the open is at or below the stop, or at or above the target, the entry is expired with
+reason `gap_through_stop` or `opened_at_target` and no position exists, exactly as
+`intraday_dip._try_fill`. In PAPER a market entry cannot be withdrawn once it reaches the open, so
+the §6.3 flatten after an over-the-level fill remains PAPER's behaviour; the parity test compares
+SIM with the backtest only, and PAPER-versus-SIM differences are reported, not hidden.
+
+**F-358: fill-time sizing depends on ADR-019.** The backtests shrink the quantity after seeing the
+fill, which no PAPER order can do (F-200). How same-day entries cap their risk is decided by
+ADR-019 (PR #190, owner decision). Until it is decided, the OrderManager is implemented for SIM
+only, and SimGateway applies the backtests' rule (the quantity is the smallest of the reserved
+quantity, the actual-risk cap, the position cap and the cash cap, computed at the fill) so SIM
+keeps parity with the backtests. If ADR-019 option B is accepted, both the backtests and SIM switch
+to the limit-at-cap entry, and PAPER sends exactly that order.
+
+**F-359: parity is compared one session at a time.** Same-day strategies are flat every night,
+so each session's SIM-versus-backtest comparison starts both from the backtest's own
+start-of-session account (cash, settled cash, day-trade count, halt state). A session excluded
+under §9.3 therefore cannot change the comparison of any later session. The test reports, per
+session, the trade-list match and the excluded sessions.
