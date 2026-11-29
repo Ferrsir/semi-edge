@@ -13,7 +13,8 @@ research tooling work; the automated paper-trading loop does not exist yet.
   2019-2022 fetched and validated; Stage A (descriptive) done; Stage B (1,632 tests with
   Romano-Wolf correction) passed its independent engine review (Codex PASS at `1c4784b`); its
   version 1 run finished and its version 2 run (the decision version) was stopped by low memory and
-  is to be rerun. Both are recorded in the results document on PR #188.
+  is to be rerun. Neither run is in the results document yet; the decision run will be recorded
+  there when it completes.
   Results: `docs/research/LEAD_LAG_RESEARCH_RESULTS.md`.
 
 ## Engineering

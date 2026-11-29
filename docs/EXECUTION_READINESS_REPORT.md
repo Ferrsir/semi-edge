@@ -10,7 +10,7 @@ reconcile, log.
 | Stage | Status | Where | Evidence |
 |---|---|---|---|
 | Signal | Backtest-only signal engines; no strategy has passed its tests | `src/semiedge/backtest/`, `docs/research/STRATEGY_REGISTRY.md` | registry |
-| Validate inputs | Schema, session and split checks on the daily and intraday caches; placeholder bars masked in every engine except `intraday_v1` (F-195) | `src/semiedge/data/` | unit and safety tests on `main` |
+| Validate inputs | Schema, session and split checks on the daily and intraday caches; placeholder bars masked in the dip, intraday_dip, orb_inplay, closing_momentum, skill_follow and swing replays; not in `intraday_v1` (F-195) or the retired daily engine | `src/semiedge/data/` | unit and safety tests on `main` |
 | Risk check | Done: independent risk manager (exposure incl. pending orders, halts, earnings block R16) | `src/semiedge/risk/` (T8, #69) | 90 risk tests |
 | Submit (paper) | Paper-only client factory and submission guard on `main`; SIM mode that never submits (#166, merged) | `src/semiedge/safety/` | safety tests |
 | Submit (SIM gateway) | Client IDs, gateway contract and SimGateway: **merged** (#164, `7ebdd36`) after Codex review rounds fixing F-183..F-187, F-246..F-281 and F-355 | `src/semiedge/broker/sim.py`, `src/semiedge/execution/client_ids.py` | Codex PASS |

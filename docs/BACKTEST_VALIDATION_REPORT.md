@@ -19,7 +19,9 @@ open. Strategy results are in `docs/research/STRATEGY_REGISTRY.md`.
 - Fills: next-bar open plus slippage; an open at or below the stop cancels the entry (ADR-008).
 - Risk at the fill: an actual-fill cap in every replay (F-179 #152, F-180 #158, swing tests on #182).
 - Data: placeholder bars (the SMCI delisting bars that once produced +363R trades) are masked in
-  every engine except `intraday_v1`, whose `_grid` keeps zero-volume bars (F-195); a shared rule now
+  the dip, intraday_dip, orb_inplay, closing_momentum, skill_follow and swing replays. Two engines
+  do not mask them: `intraday_v1`, whose `_grid` keeps zero-volume bars (F-195), and the retired
+  daily `backtest/engine.py`; a shared rule now
   lives in `semiedge.data.quality` (PR #188) and new code must use it. Intraday gaps are reported,
   with no trades after a gap.
 - Labels on every report: survivorship-biased universe, no earnings blackout, price returns only.
