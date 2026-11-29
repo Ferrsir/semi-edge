@@ -146,3 +146,11 @@ non-tech stocks no test has read (X60). The Monte Carlo checks and every gate ar
 spec. The 5% drawdown halt is modelled with an owner reset after 21 sessions for the gates and
 with no reset as a second report; the limit is unchanged. ADR-010's same-day rule no longer
 applies to new candidates. Risk limits and `config/universe.yaml` are unchanged.
+
+ADR-016 (2026-11-14, #162): same-day strategies need intraday entries, same-day protection and a
+15:55 flatten, which the opg-only order lifecycle (phase2-4 §6.3) cannot express. The owner also
+wants the dashboard to show paper trading. Decision: one execution path with two gateways, a
+`SimGateway` (new `sim` mode: live 5-minute bars, simulated fills, zero broker calls, its own state
+DB) and `AlpacaPaperGateway`, both writing the same state rows so the dashboard shows them the same
+way (`docs/specifications/intraday_execution.md`). A strategy enters SIM or PAPER only after a
+passing pre-registered backtest or an explicit owner ADR.
