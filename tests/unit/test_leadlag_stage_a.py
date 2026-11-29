@@ -109,3 +109,15 @@ def test_five_minute_blocks_propagate_missing_minutes():
     assert five.shape == (2, 78)
     assert np.isnan(five[0, 1])
     assert five[1, 1] == pytest.approx(5.0)
+
+
+def test_version_two_counts_a_session_with_95_percent_of_minutes_as_complete():
+    rng = np.random.default_rng(7)
+    q, s = _series(rng), _series(rng)
+    y = 1.5 * q + _series(rng, 0.3)
+    holes = y.copy()
+    holes[:, 100:110] = np.nan  # 10 of 389 trainable minutes missing every day (97.4% usable)
+    assert np.isnan(sa.residuals(holes, q, s, FULL)[0]).all()  # version 1: never complete
+    out, skips = sa.residuals(holes, q, s, FULL, complete_share=0.95)
+    assert skips["scored_days"] == D - sa.BETA_SESSIONS
+    assert np.isnan(out[sa.BETA_SESSIONS :, 100:110]).all()  # missing minutes stay missing

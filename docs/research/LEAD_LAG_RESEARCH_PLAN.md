@@ -299,3 +299,13 @@ results are read, otherwise only on F.
   sector-leader equations and 13 buckets (F-196), the V1 p-value algorithm and a conservative
   bootstrap failure rule (F-197), separate long and short cooldowns and a total order on
   candidates (F-198), signals independent of future bars with an unscorable-outcome gate (F-201).
+- 2026-11-29, before any statistic of any stage: definition 4's "complete session". Version 1 (as
+  written): every calendar minute 1..M-1 is usable for the target and every regressor. The
+  block D validation report (`docs/research/evidence/minute-validation-discovery.md`, `066ec21`)
+  shows that SIP 1-minute bars lack many minutes for the thinly traded names (SMCI 56%, VRT 33%,
+  ASML 28%, SNPS 21% of minutes), so under version 1 those stocks have almost no complete
+  sessions and their relations cannot be estimated. Version 2: a session is complete when at
+  least 95% of its calendar minutes 1..M-1 are usable; training still uses only usable minutes
+  and nothing is filled. The 95% figure comes from the validation report's coverage column only.
+  Every stage is reported under both versions; version 2 is the decision version for Stage B,
+  C and V. No other definition changes.

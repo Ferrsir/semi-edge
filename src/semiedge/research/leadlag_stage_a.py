@@ -87,7 +87,12 @@ def pair_factor(
 
 
 def residuals(
-    y: np.ndarray, q: np.ndarray, s: np.ndarray | None, minutes_per_day: np.ndarray
+    y: np.ndarray,
+    q: np.ndarray,
+    s: np.ndarray | None,
+    minutes_per_day: np.ndarray,
+    *,
+    complete_share: float = 1.0,
 ) -> tuple[np.ndarray, dict[str, int]]:
     """``y - X beta_d`` with ``beta_d`` fitted on the previous BETA_SESSIONS days only.
 
@@ -106,8 +111,10 @@ def residuals(
     y0 = np.where(train, y, 0.0)
     xtx = np.einsum("dmi,dmj->dij", x0, x0)  # per-day sufficient statistics
     xty = np.einsum("dmi,dm->di", x0, y0)
+    # version 1: complete_share=1.0 (every minute); version 2 (plan change log): 0.95
     complete = np.array(
-        [bool(train[d, 1 : minutes_per_day[d]].all()) for d in range(days)], dtype=bool
+        [bool(train[d, 1 : minutes_per_day[d]].mean() >= complete_share) for d in range(days)],
+        dtype=bool,
     )
     out = np.full_like(y, np.nan)
     skipped = {"no_history": min(days, BETA_SESSIONS), "few_complete_sessions": 0,

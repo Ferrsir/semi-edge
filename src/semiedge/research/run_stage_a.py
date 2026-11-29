@@ -49,7 +49,7 @@ def _five_lags() -> tuple[int, ...]:
     return (-2, -1, 0, 1, 2)
 
 
-def run(data_dir: Path) -> dict[str, Any]:
+def run(data_dir: Path, complete_share: float) -> dict[str, Any]:
     if not VALIDATION.exists():
         raise SystemExit("the validation report must be committed before Stage A (plan, step 3)")
     cal = TradingCalendar("XNYS")
@@ -66,8 +66,8 @@ def run(data_dir: Path) -> dict[str, Any]:
         for b in STOCKS[i + 1 :]:  # each unordered pair once; both directions recorded
             f = sa.pair_factor(panel, STOCKS, a, b)
             mpd = panel.minutes_per_day
-            ea, ska = sa.residuals(panel.returns[a], q, f, mpd)
-            eb, skb = sa.residuals(panel.returns[b], q, f, mpd)
+            ea, ska = sa.residuals(panel.returns[a], q, f, mpd, complete_share=complete_share)
+            eb, skb = sa.residuals(panel.returns[b], q, f, mpd, complete_share=complete_share)
             for x, y, lead, follow, sx, sy in ((ea, eb, a, b, ska, skb), (eb, ea, b, a, skb, ska)):
                 pairs[f"{lead}->{follow}"] = {
                     "minute": sa.xcorr(x, y, draws),
@@ -76,10 +76,11 @@ def run(data_dir: Path) -> dict[str, Any]:
                 }
     leaders: dict[str, Any] = {}
     for b in STOCKS:
-        eb, skb = sa.residuals(panel.returns[b], q, None, panel.minutes_per_day)
+        mpd = panel.minutes_per_day
+        eb, skb = sa.residuals(panel.returns[b], q, None, mpd, complete_share=complete_share)
         sector = sa.pair_factor(panel, STOCKS, b, b, minimum=11)  # the 15 other stocks
         for name, series in (("SECTOR", sector), ("SMH", panel.returns["SMH"])):
-            el, skl = sa.residuals(series, q, None, panel.minutes_per_day)
+            el, skl = sa.residuals(series, q, None, mpd, complete_share=complete_share)
             leaders[f"{name}->{b}"] = {
                 "minute": sa.xcorr(el, eb, draws),
                 "five_minute": sa.xcorr(sa.to_five(el), sa.to_five(eb), draws, _five_lags()),
@@ -94,6 +95,7 @@ def run(data_dir: Path) -> dict[str, Any]:
         )
     return {
         "block": [START.isoformat(), END.isoformat()],
+        "complete_share": complete_share,
         "sessions": len(sessions),
         "inputs": {s: v[1] for s, v in loaded.items()},  # SHA-256 of every file read
         "bootstrap": {"resamples": sa.BOOTSTRAP, "seed": sa.SEED, "unit": "whole days"},
@@ -142,11 +144,14 @@ def main() -> None:
     args = p.parse_args()
     if args.output.exists():
         raise SystemExit("output directory exists; refusing to overwrite")
-    report = run(args.data_dir)
     args.output.mkdir(parents=True)
-    (args.output / "stage_a.json").write_text(json.dumps(report), encoding="utf-8")
-    (args.output / "stage_a.md").write_text(summary(report), encoding="utf-8")
-    sys.stdout.write(summary(report))
+    for version, share in (("v1", 1.0), ("v2", 0.95)):  # plan change log, 2026-11-29
+        report = run(args.data_dir, share)
+        (args.output / f"stage_a_{version}.json").write_text(json.dumps(report), encoding="utf-8")
+        head = f"Version {version} (complete session = {share:.0%} of minutes)"
+        text = head + "\n\n" + summary(report)
+        (args.output / f"stage_a_{version}.md").write_text(text, encoding="utf-8")
+        sys.stdout.write(text)
 
 
 if __name__ == "__main__":
