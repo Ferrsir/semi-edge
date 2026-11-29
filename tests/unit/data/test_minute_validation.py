@@ -51,8 +51,11 @@ def test_counts_missing_zero_volume_and_probable_halts():
     assert a.expected_minutes == 780
     assert a.missing_minutes == 13  # 10 dropped + 3 zero-volume
     assert a.zero_volume_minutes == 3
-    assert len(a.probable_halts) == 1  # the 10-minute gap; the 3-minute zero run is too short
-    assert a.probable_halts[0]["minutes"] == 10
+    assert a.probable_halts == []  # DDD has no file: 2 of 3 peers trading is under 75%
+    three = validate(frames, ("AAA", "BBB", "CCC"), start=DAY, end=NEXT, calendar=CAL)[0]
+    assert [h["minutes"] for h in three.probable_halts] == [
+        10
+    ]  # the 3-minute zero run is too short
     assert reports["BBB"].missing_minutes == 0
     assert reports["DDD"].present_minutes == 0  # no file: everything missing, nothing invented
     assert reports["DDD"].sha256 is None
@@ -63,3 +66,53 @@ def test_a_gap_spanning_two_sessions_is_two_runs_not_one():
     a = validate(frames, ("AAA", "BBB"), start=DAY, end=NEXT, calendar=CAL)[0]
     assert a.missing_minutes == 8
     assert a.probable_halts == []  # 4 + 4 minutes: neither run reaches 5
+
+
+# ------------------------------------------------- F-266..F-270 (Codex review of 27d6495)
+
+
+def test_flat_low_volume_bars_count_as_missing_and_are_reported():
+    f, h, ts = _frame([DAY])
+    f.iloc[50:52, f.columns.get_loc("high")] = 100.0
+    f.iloc[50:52, f.columns.get_loc("low")] = 100.0
+    f.iloc[50:52, f.columns.get_loc("volume")] = 1.0
+    a = validate({"AAA": (f, h, ts)}, ("AAA",), start=DAY, end=DAY, calendar=CAL)[0]
+    assert (a.missing_minutes, a.placeholder_minutes) == (2, 2)
+
+
+def test_malformed_frames_are_refused_not_counted():
+    import pytest
+
+    from semiedge.data.schema import DataSchemaError
+
+    f, h, ts = _frame([DAY])
+    f.iloc[3, f.columns.get_loc("high")] = 50.0  # below open/close
+    with pytest.raises(DataSchemaError):
+        validate({"AAA": (f, h, ts)}, ("AAA",), start=DAY, end=DAY, calendar=CAL)
+
+
+def test_a_halt_needs_every_minute_missing_while_peers_trade():
+    frames = {"AAA": _frame([DAY], drop=slice(100, 120))}
+    for peer in ("BBB", "CCC", "EEE"):
+        frames[peer] = _frame([DAY], drop=slice(100, 105))  # peers also miss the first five
+    a = validate(frames, ("AAA", "BBB", "CCC", "EEE"), start=DAY, end=DAY, calendar=CAL)[0]
+    assert [h["minutes"] for h in a.probable_halts] == [15]
+
+
+def test_peers_without_files_count_as_absent():
+    frames = {"AAA": _frame([DAY], drop=slice(100, 110)), "BBB": _frame([DAY])}
+    a = validate(frames, ("AAA", "BBB", "CCC", "DDD", "EEE"), start=DAY, end=DAY, calendar=CAL)[0]
+    assert a.probable_halts == []  # 1 of 4 peers trading is 25%, under 75%
+
+
+def test_a_range_without_sessions_is_an_explicit_error():
+    import pytest
+
+    with pytest.raises(ValueError, match="no trading session"):
+        validate(
+            {"AAA": _frame([DAY])},
+            ("AAA",),
+            start=date(2026, 11, 14),
+            end=date(2026, 11, 15),
+            calendar=CAL,
+        )

@@ -19,7 +19,8 @@ import numpy as np
 import pandas as pd
 
 from semiedge.data.calendar import TradingCalendar
-from semiedge.data.intraday import IntradayBarStore, allowed_bar_starts
+from semiedge.data.intraday import IntradayBarStore, allowed_bar_starts, validate_intraday_frame
+from semiedge.data.quality import placeholder_mask
 from semiedge.data.schema import Adjustment, DataFeed
 
 HALT_MIN_RUN = 5  # consecutive missing minutes inside a session
@@ -35,6 +36,7 @@ class SymbolReport:
     present_minutes: int
     missing_minutes: int
     zero_volume_minutes: int
+    placeholder_minutes: int  # flat bars on volume under 1,000 (shared rule), counted missing
     sessions_expected: int
     sessions_with_no_bars: int
     sessions_under_95pct: int
@@ -57,20 +59,17 @@ def _runs(missing: np.ndarray) -> list[tuple[int, int]]:
 def _halts(
     has: np.ndarray, peer_share: np.ndarray, session_of: pd.Index, expected: pd.DatetimeIndex
 ) -> list[dict[str, Any]]:
-    """Runs of >= HALT_MIN_RUN missing minutes within one session while peers trade."""
+    """Runs of >= HALT_MIN_RUN minutes, each missing here while >= 75% of peers trade (F-268)."""
     out: list[dict[str, Any]] = []
+    qualifies = ~has & (peer_share >= HALT_PEER_SHARE)
     positions = pd.Series(np.arange(len(has))).groupby(np.asarray(session_of)).agg(["min", "max"])
     for day, (lo, hi) in positions.iterrows():
-        for a, b in _runs(~has[lo : hi + 1]):
-            first, last = lo + a, lo + b
-            if b - a + 1 >= HALT_MIN_RUN and peer_share[first : last + 1].mean() >= HALT_PEER_SHARE:
+        for a, b in _runs(qualifies[lo : hi + 1]):
+            if b - a + 1 >= HALT_MIN_RUN:
                 out.append(
-                    {
-                        "session": str(day),
-                        "first_missing": expected[first].isoformat(),
-                        "minutes": b - a + 1,
-                    }
-                )
+                    {"session": str(day), "first_missing": expected[lo + a].isoformat(),
+                     "minutes": b - a + 1}
+                )  # fmt: skip
     return out
 
 
@@ -98,6 +97,10 @@ def validate(
     calendar: TradingCalendar,
 ) -> list[SymbolReport]:
     sessions = calendar.sessions_in_range(start, end)
+    if not sessions:  # F-270
+        raise ValueError("the range contains no trading session")
+    for sym, (frame, _, _) in frames.items():  # F-267: count only contract-valid frames
+        validate_intraday_frame(frame, symbol=sym, calendar=calendar, minutes=1)
     expected = allowed_bar_starts(calendar, sessions, minutes=1)
     ny = expected.tz_convert("America/New_York")
     session_of = pd.Index([ts.date() for ts in ny])
@@ -106,32 +109,35 @@ def validate(
     for sym in symbols:
         if sym in frames:
             frame = frames[sym][0]
-            ok = frame.index[frame["volume"].to_numpy() > 0]
+            ok = frame.index[~placeholder_mask(frame)]  # F-266: shared placeholder rule
             present.loc[present.index.intersection(ok), sym] = True
     reports: list[SymbolReport] = []
     for sym in symbols:
         if sym not in frames:
             reports.append(
                 SymbolReport(
-                    sym,
-                    None,
-                    None,
-                    len(expected),
-                    0,
-                    len(expected),
-                    0,
-                    len(sessions),
-                    len(sessions),
-                    len(sessions),
+                    symbol=sym,
+                    sha256=None,
+                    fetched_at=None,
+                    expected_minutes=len(expected),
+                    present_minutes=0,
+                    missing_minutes=len(expected),
+                    zero_volume_minutes=0,
+                    placeholder_minutes=0,
+                    sessions_expected=len(sessions),
+                    sessions_with_no_bars=len(sessions),
+                    sessions_under_95pct=len(sessions),
                 )
             )
             continue
         frame, digest, fetched = frames[sym]
         in_window = frame.index[(frame.index >= expected[0]) & (frame.index <= expected[-1])]
-        zero = int((frame.loc[in_window, "volume"].to_numpy() == 0).sum())
+        window = frame.loc[in_window]
+        zero = int((window["volume"].to_numpy() <= 0).sum())
+        flat = int(placeholder_mask(window).sum()) - zero
         has = present[sym].to_numpy()
         per_session = pd.Series(has).groupby(session_of).agg(["sum", "size"])
-        others = [s for s in symbols if s != sym and s in frames]
+        others = [s for s in symbols if s != sym]  # F-269: a peer without a file is absent
         peer_share = present[others].mean(axis=1).to_numpy() if others else np.zeros(len(has))
         halts = _halts(has, peer_share, session_of, expected)
         reports.append(
@@ -143,6 +149,7 @@ def validate(
                 present_minutes=int(has.sum()),
                 missing_minutes=int(len(has) - has.sum()),
                 zero_volume_minutes=zero,
+                placeholder_minutes=flat,
                 sessions_expected=len(sessions),
                 sessions_with_no_bars=int((per_session["sum"] == 0).sum()),
                 sessions_under_95pct=int((per_session["sum"] < 0.95 * per_session["size"]).sum()),
@@ -160,15 +167,16 @@ def to_markdown(reports: list[SymbolReport], *, start: date, end: date, command:
         "",
         f"Command: `{command}`",
         "",
-        "| Symbol | Present / expected minutes | Missing | Zero volume | Sessions without bars | "
-        "Sessions under 95% | Probable halts | SHA-256 (first 16) |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Symbol | Present / expected minutes | Missing | Zero volume | Flat, low volume | "
+        "Sessions without bars | Sessions under 95% | Probable halts | SHA-256 (first 16) |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for r in reports:
         lines.append(
             f"| {r.symbol} | {r.present_minutes:,} / {r.expected_minutes:,} | "
             f"{r.missing_minutes:,} | "
-            f"{r.zero_volume_minutes:,} | {r.sessions_with_no_bars} | {r.sessions_under_95pct} | "
+            f"{r.zero_volume_minutes:,} | {r.placeholder_minutes:,} | {r.sessions_with_no_bars} | "
+            f"{r.sessions_under_95pct} | "
             f"{len(r.probable_halts)} | `{(r.sha256 or 'absent')[:16]}` |"
         )
     return "\n".join(lines) + "\n"
