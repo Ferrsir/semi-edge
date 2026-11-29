@@ -538,7 +538,9 @@ def _dip_report(args: argparse.Namespace, panel: Any, limits: Any) -> dict[str, 
         for slip in dip.SLIPPAGES
     ]
     report: dict[str, Any] = {"study": study}
-    if args.period == "development":
+    if args.universe != "config":
+        report["replication"] = {"variant": args.variant, "selection": "none (spec)"}
+    elif args.period == "development":
         chosen, notes = dip.select_variant(at20)
         report["selection"] = {"selected": chosen, "notes": notes}
     else:
@@ -575,6 +577,10 @@ def _cmd_backtest_dip(args: argparse.Namespace) -> int:
         raise CommandError(EXIT_CONFIG, "the holdout runs once, with the selected --variant")
     if args.output is not None and args.output.exists():
         raise CommandError(EXIT_DATA, "Backtest failed: output_path_exists.")
+
+    if args.universe != "config" and args.variant != "S1":
+        # dip_v1_replication.md: S1 only, unchanged, and no selection (F-228)
+        raise CommandError(EXIT_CONFIG, "the replication runs --variant S1 only")
     tradable = tuple(config.universe.tradable_symbols)
     if args.universe != "config":  # dip_v1_replication.md: the screen's added symbols
         from semiedge.backtest.skill_follow import U80_ADDED  # noqa: PLC0415

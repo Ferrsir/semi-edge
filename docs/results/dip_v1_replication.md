@@ -7,7 +7,7 @@ survivorship-biased universes, no earnings blackout, price returns only, daily-b
 
 ## Gate 1: 64 added symbols, 2016-04-01..2024-12-31
 
-`semiedge backtest-dip --period development --universe u80-added --equity 5000 --risk-profile 5k`
+`semiedge backtest-dip --period development --variant S1 --universe u80-added --equity 5000 --risk-profile 5k`
 
 | run | bps | trades | win % | mean R | 95% CI |
 |---|---|---|---|---|---|
