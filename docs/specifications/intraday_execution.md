@@ -245,3 +245,40 @@ before any such bar (the stopped-feed test), the SIM position is marked at its l
 there is no price to fill against, so none is invented. PAPER uses the wall clock and the
 broker's fills as in §9.4. The acceptance test in §9.5 for a feed that stops at 15:50 therefore
 expects `flatten_no_bar` plus the halt in SIM.
+
+### 9.7 Revisions after the Codex re-review of `cdaf12c` (F-351..F-355)
+
+These refine §9.1 to §9.6; where they differ, this section governs.
+
+**F-351: one entry ID per decision, retries reuse it.** An entry intent is unique per
+`(session, symbol, bar)` and always has attempt 1. Re-sending it after a transport failure reuses
+the same client ID (§6.2), so the broker's duplicate-ID refusal keeps it idempotent; a rejected or
+expired entry is never re-sent (it is past its valid-until anyway). Attempt numbers above 1 exist
+only for protection and flatten orders that replace an earlier one for the same position
+(§9.6, F-348), allocated by `next_attempt` within `(kind, session, symbol, bar)`.
+
+**F-352: which bar an order can fill on.** A market entry or flatten sent after bar k closes can
+fill only at the open of bar k + 1 (with the gap and slippage rules). Protection placed right
+after its entry filled is live for the rest of that entry bar and is checked against that bar's
+low and high without a gap test, then against later bars with the gap test, exactly as
+SimGateway (#164) and the backtests do. §9.6's "next arriving bar" applies to market orders only.
+
+**F-353: the flatten fills at the flatten bar's open.** The flatten time is the start of the last
+regular bar (15:55, or `close - 5 minutes`). The flatten sequence runs when bar 76 (15:50) closes,
+which is at 15:55, before any processing of bar 77, so its market sell fills at bar 77's open,
+the backtests' `flat_1555` price. "The first bar after the flatten time" in §9.6 means the first
+bar whose start is at or after the flatten time.
+
+**F-354: two SIM clocks.** Replay SIM (cached bars) runs on feed time, as §9.6 says. Live SIM runs
+on the wall clock: the flatten sequence starts at the flatten time whether or not bar 76 arrived,
+and a live feed that has delivered no bar for a traded symbol by `flatten time +
+flatten_fill_seconds` is a stall: the position is marked at its last close as `flatten_no_bar`,
+the `PROTECTION` halt is raised and an alert is sent. A stall at any time of day also raises a
+`DATA` halt after `bar_late_seconds` (§5), which blocks new entries.
+
+**F-355: a missing fill bar cancels the entry, in SIM as in the backtests.** A market entry whose
+symbol has no bar at k + 1 is cancelled with reason `missing_fill_bar` and never fills later,
+matching the backtests' `_try_fill`. SimGateway (#164) changes accordingly: an entry that does not
+fill on its first bar after submission is expired, and a test covers it. Parity then needs no
+exclusion for missing entry bars; §9.3's exclusion stays only for missing flatten bars, whose live
+outcome differs by design.
