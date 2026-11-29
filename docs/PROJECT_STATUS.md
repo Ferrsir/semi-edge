@@ -7,7 +7,7 @@ research tooling work; the automated paper-trading loop does not exist yet.
 
 ## Research
 
-- Twelve hypotheses tested so far, none passed: nine strategies FAILED their pre-registered tests,
+- Twelve entries in the registry, none passed: nine strategies FAILED their pre-registered tests,
   two are RETIRED, and lead-lag H1 FAILED (`docs/research/STRATEGY_REGISTRY.md`).
 - Lead-lag H1 (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`, #188): on 1-minute bars for 2019-2022,
   0 of 1,632 tests survive the Romano-Wolf correction in the decision version, so Stage C and V do
@@ -33,4 +33,5 @@ safety guards and risk ceilings still need the owner under AGENTS.md rule 2.
 
 ## Next
 
-Write the H3 and H4 specs before any of their statistics, build the SIM execution loop, then reconciliation, scheduler, alerts and the TrueNAS deployment.
+Write the H3 and H4 specs before any of their statistics, build the SIM execution loop, then
+reconciliation, scheduler, alerts and the TrueNAS deployment.
