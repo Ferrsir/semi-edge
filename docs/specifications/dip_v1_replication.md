@@ -62,7 +62,7 @@ and 30 bps, the other account models, maximum drawdown, and buying and holding S
 unchanged behaviour). Commands:
 
 ```
-semiedge backtest-dip --period development --universe u80-added --equity 5000 --risk-profile 5k
+semiedge backtest-dip --period development --variant S1 --universe u80-added --equity 5000 --risk-profile 5k
 semiedge backtest-dip --period holdout --variant S1 --universe u80-added --equity 5000 --risk-profile 5k
 semiedge backtest-dip --period holdout --variant S1 --universe u80 --equity 5000 --risk-profile 5k
 ```

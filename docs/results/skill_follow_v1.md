@@ -77,3 +77,27 @@ The pairs that came closest, and the gate each missed:
 
 Full numbers at 5, 10 and 20 bps:
 `data/reports/skill_follow/development-419ea55/skill_follow_v1_screen.json` (git-ignored).
+
+## Re-run on a second cache (2026-11-28): the selection is not reproducible
+
+After the F-226..F-228 fixes the development screen was run again on a different local cache:
+U16 and benchmark files written 2026-11-14 at 02:48 (5-minute) and 04:13 UTC (daily), and the 64
+added symbols fetched 2026-11-28 with the commands above. The published run's cache is not
+available here and the published document records only its fetch dates, so the two caches cannot
+be compared file by file. The same command was run with the pre-fix engine (`e780368`)
+and the fixed engine (`87ff638`):
+
+`semiedge backtest-skill-follow --period development`
+
+Both engines select **N1:U16** on this cache (1,053 trades, +0.043R, 95% interval +0.013..+0.076
+at 10 bps), while the published run above found that no pair qualifies (N1:U16 1,052 trades,
++0.026R, interval -0.026..+0.068). Every row differs slightly between the two caches, so the two
+fetches of the same nominal range are not identical, and N1:U16's lower bound sits close enough
+to zero that the difference flips the gate. The F-226 fix itself moves the 5-minute rows only
+slightly (for example A0:U16 3,627 to 3,605 trades, -0.226R both) and changes no candidate's
+status.
+
+The published result stands as the registered run. N1:U16's holdout has **not** been run: a
+selection that depends on which cache snapshot is read is a reproducibility failure (F-236),
+not evidence, and running the holdout now would be choosing the snapshot after seeing it pass.
+Caches will carry content hashes from now on so runs can be matched to their inputs.

@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from semiedge import cli
+from semiedge.backtest import intraday_dip as idip
 from semiedge.backtest import skill_follow as sf
 from semiedge.backtest.intraday_signals import SessionBars
 from semiedge.data.calendar import TradingCalendar
@@ -421,8 +422,49 @@ def test_dip_replication_universe_needs_every_added_symbol(
     monkeypatch.setattr(cli, "_read_intraday_caches", fake)
     monkeypatch.setenv("SEMIEDGE_DATA_DIR", str(tmp_path / "data"))
     base = ["backtest-dip", "--config-dir", str(config_dir), "--period", "development"]
+    # F-228: a replication run is S1 only and never re-selects a variant
+    assert cli.main([*base, "--universe", "u80-added"]) == 2
+    assert cli.main([*base, "--universe", "u80-added", "--variant", "S2"]) == 2
+    assert "daily" not in seen  # refused before any data is read
+    base = [*base, "--variant", "S1"]
     assert cli.main([*base, "--universe", "u80-added"]) != 0  # 63 symbols have no bars
     assert seen["daily"] == (*sf.U80_ADDED, "SMH")
     assert cli.main([*base, "--universe", "u80"]) != 0
     assert len(seen["daily"]) == 16 + 64 + 1
     assert seen["daily"][16:80] == sf.U80_ADDED
+
+
+# ------------------------------------------------- F-226/F-227 (Codex review of #178)
+
+
+def _one_trade_session(missing: tuple[int, ...] = ()) -> list[idip.DaySession]:
+    n = 10
+    o = np.full(n, 100.0)
+    h, lo, c, v = o + 1.0, o - 1.0, o.copy(), np.full(n, 1000.0)
+    lo[5] = 94.0  # the stop (95) trades on bar 5
+    for k in missing:
+        o[k] = h[k] = lo[k] = c[k] = np.nan
+    bars = {"X": SessionBars(o, h, lo, c, v)}
+    sig = idip.Signal("X", 2, stop=95.0, target=110.0, r0=5.0, close=100.0, score=0.0)
+    return [idip.DaySession(date(2026, 3, 2), n, bars, {"A0": {2: [sig]}})]
+
+
+def test_screen_trades_need_every_bar_on_their_execution_path():
+    (t,) = sf.intraday_study(_one_trade_session(), "A0", slippage_bps=0.0)
+    assert t.reason == "stop"
+    # without bar 5 the shared study would carry the trade to a later flat exit (F-226)
+    assert sf.intraday_study(_one_trade_session((5,)), "A0", slippage_bps=0.0) == []
+    # a missing last bar is not replaced by a last-known close
+    assert sf.intraday_study(_one_trade_session((5, 9)), "A0", slippage_bps=0.0) == []
+    # a missing bar after the exit does not matter
+    (t,) = sf.intraday_study(_one_trade_session((7,)), "A0", slippage_bps=0.0)
+    assert t.reason == "stop"
+
+
+@pytest.mark.parametrize("base", [{"trades": 0}, {}, {"trades": 5, "mean_r": float("nan")}])
+def test_an_empty_or_undefined_baseline_never_passes_the_comparison(base):
+    s = {"trades": 500, "mean_r": 0.2, "mean_r_without_top5": 0.1, "mean_r_95ci": [0.05, 0.3]}
+    fails = sf.gate_failures(s, base, min_trades=200, need_ci=True)
+    assert "baseline has no trades or no defined mean R" in fails
+    ok = sf.gate_failures(s, {"trades": 900, "mean_r": 0.0}, min_trades=200, need_ci=True)
+    assert ok == []
