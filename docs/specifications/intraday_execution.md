@@ -144,11 +144,11 @@ These sections are normative and replace anything above that conflicts with them
 
 ### 9.1 Client IDs and the store key for repeated same-session decisions
 
-- The ID gains the decision bar: `se-{ns}-{kind}-{YYYYMMDD}-b{kkk}-{SYMBOL}-{attempt}`, where
+- The ID gains the decision bar: `se1-{ns}-{kind}-{YYYYMMDD}-b{kkk}-{SYMBOL}-{attempt}`, where
   `kkk` is the zero-padded 5-minute bar index `k` of the decision (000..077). Daily strategies keep
   the existing form without the `b{kkk}` part; the parser accepts both forms and returns `bar=None`
   for the daily form. Both fit in Alpaca's 48-character limit (the longest same-day ID, with a
-  10-character symbol and attempt 99, is 42 characters).
+  10-character symbol and attempt 99, is 43 characters; the daily form is 38).
 - The store's uniqueness key for an entry intent becomes `(session, symbol, bar)`, with `bar=NULL`
   for daily intents, so a symbol can be entered again later in the same session after its first
   round trip closed. A second entry intent for a symbol is refused while an earlier position or
