@@ -51,21 +51,25 @@ def test_ruleset_blocks_deletion_force_push_and_direct_push() -> None:
     _rule(rules, "deletion")
     _rule(rules, "non_fast_forward")
     pr = _rule(rules, "pull_request")["parameters"]
-    assert pr["require_code_owner_review"] is True
-    assert pr["dismiss_stale_reviews_on_push"] is True
+    assert pr["require_code_owner_review"] is False  # owner decision, 2026-11-29
+    assert pr["dismiss_stale_reviews_on_push"] is False  # owner decision, 2026-11-29
     assert pr["required_approving_review_count"] == 0
 
 
 def test_board_only_prs_need_no_approval() -> None:
     """F-165: both agents push as one account, so last-push approval would always need the owner.
 
-    Stale-approval dismissal already covers a push after the owner approved a code-owned PR.
+    Owner decisions 2026-11-29: approvals are no longer dismissed on push, and code-owner review
+    is no longer required by GitHub. Trade-off: a code-owned path can now merge without the owner
+    clicking approve. The required checks and the cross-provider exact-head review still gate
+    every merge, and AGENTS.md rule 2 (safety guards and risk ceilings need the owner) still binds
+    the agents as policy.
     """
     pr = _rule(_ruleset()["rules"], "pull_request")["parameters"]
     assert pr["require_last_push_approval"] is False
     assert pr["required_approving_review_count"] == 0
-    assert pr["require_code_owner_review"] is True
-    assert pr["dismiss_stale_reviews_on_push"] is True
+    assert pr["require_code_owner_review"] is False  # owner decision, 2026-11-29
+    assert pr["dismiss_stale_reviews_on_push"] is False  # owner decision, 2026-11-29
     assert pr["allowed_merge_methods"] == ["squash"]
 
 

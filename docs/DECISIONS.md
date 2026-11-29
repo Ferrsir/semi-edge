@@ -117,3 +117,40 @@ bought only after a reclaim (of VWAP, or of the 15-minute high), with a half-gap
 day's-low stop, flat by 15:55. The idea came from inspecting 2026-10-26..2026-11-13, so that
 window is excluded from both test periods and the disclosure is in the spec. R16 is unchanged:
 live trading skips earnings gaps that the backtest includes.
+
+ADR-015 (2026-11-14, #145): owner decisions overnight: keep working toward a same-day strategy
+that works in a backtest, and test only the current market regime. The candidate is
+`orb_inplay_v1` (`docs/specifications/orb_inplay_v1.md`), the 5-minute opening-range breakout
+in stocks in play from Zarattini, Barbon and Aziz (2024), long-only. Periods: development
+2026-01..06, holdout 2026-07-01..10-23, with the inspected 10-26..11-13 window excluded. The
+decision cost is 10 bps a side for this spec only; the rationale is in the spec. Risk limits are
+unchanged.
+
+ADR-017 (2026-11-15, #173): owner decision after six failed same-day tests: test the rules in
+the `day-trader-skill` pack and a sector-follow idea ("when one tech company goes up the others
+usually follow"), on the current 16 names and on a wider tech universe, and report what works.
+The lead chose one pre-registered screen, `skill_follow_v1`
+(`docs/specifications/skill_follow_v1.md`): 19 candidates on two universes, selection on
+2024-12-16..2026-06-30, at most two pairs carried to a holdout on 2026-07-01..2026-10-23. The
+skill's rules are re-implemented from its documentation on Alpaca SIP bars; its code and Yahoo
+data stay out of SEMI-EDGE (ground rule 6). Candidates may hold overnight or for three sessions,
+which sets ADR-010's same-day rule aside for those candidates only. Risk limits are unchanged,
+and `config/universe.yaml` is unchanged until a candidate passes.
+
+ADR-018 (2026-11-15, #180): after `skill_follow_v1` and the `dip_v1` replication failed (#173),
+the owner dropped the same-day requirement: "find a strategy no matter if it's day trading,
+multi day ... as long as it works and is reproducible", checked with a Monte Carlo. The lead
+chose `swing_v1` (`docs/specifications/swing_v1.md`): three dip rules and two trend rules on
+daily bars, selected on U80 in 2016-2024 and confirmed once on U80 in 2025-2026 and on 60
+non-tech stocks no test has read (X60). The Monte Carlo checks and every gate are fixed in the
+spec. The 5% drawdown halt is modelled with an owner reset after 21 sessions for the gates and
+with no reset as a second report; the limit is unchanged. ADR-010's same-day rule no longer
+applies to new candidates. Risk limits and `config/universe.yaml` are unchanged.
+
+ADR-016 (2026-11-14, #162): same-day strategies need intraday entries, same-day protection and a
+15:55 flatten, which the opg-only order lifecycle (phase2-4 §6.3) cannot express. The owner also
+wants the dashboard to show paper trading. Decision: one execution path with two gateways, a
+`SimGateway` (new `sim` mode: live 5-minute bars, simulated fills, zero broker calls, its own state
+DB) and `AlpacaPaperGateway`, both writing the same state rows so the dashboard shows them the same
+way (`docs/specifications/intraday_execution.md`). A strategy enters SIM or PAPER only after a
+passing pre-registered backtest or an explicit owner ADR.
