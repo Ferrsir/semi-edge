@@ -137,6 +137,14 @@ data stay out of SEMI-EDGE (ground rule 6). Candidates may hold overnight or for
 which sets ADR-010's same-day rule aside for those candidates only. Risk limits are unchanged,
 and `config/universe.yaml` is unchanged until a candidate passes.
 
+ADR-019 (2026-11-29, F-189, F-200): entries are limit-on-open orders at the risk cap
+`stop + budget / qty`, never resized after the fill. An open above the cap (after slippage) leaves
+the entry unfilled with reason `entry_over_risk_cap`. This is the only option that keeps
+entry-to-stop risk inside the budget with an order a broker can place; its cost is skipped trades
+on gap-ups. The owner accepted it (option B of
+`docs/specifications/proposals/ADR-019-price-capped-entries.md`). Before implementation, T9
+confirms that Alpaca paper accepts `opg` limit orders. Risk limits are unchanged.
+
 ADR-018 (2026-11-15, #180): after `skill_follow_v1` and the `dip_v1` replication failed (#173),
 the owner dropped the same-day requirement: "find a strategy no matter if it's day trading,
 multi day ... as long as it works and is reproducible", checked with a Monte Carlo. The lead

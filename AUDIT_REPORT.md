@@ -826,3 +826,23 @@ use of V to commit timing, and fixes the forward test's duration and pass rule.
 - Historical #130 results were not rerun or revalidated. Claude cross-provider
   review of this correction and owner approval of code-owned paths remain required.
 
+## Codex review of #188 at `32da41b` (lead-lag Stage B result and Stage C engine)
+
+- F-421 (P2, FIXED): the results overstated the Stage B coefficient as an untradeable event
+  return; it is now described as a regression coefficient only.
+- F-422 (P3, FIXED): "no test has read V" narrowed to V's 1-minute bars.
+- F-423 (P3, OPEN): Stage C gates ignore the 5% unscorable-outcome rule.
+- F-424 (P3, OPEN): Stage C's C1 bootstrap resamples only days with events, not every D day.
+- F-425 (P3, OPEN): Stage C runs with assumed spreads although historical quotes exist.
+- F-426 (P3, OPEN): Stage C reports omit the year, bucket, volatility, short-event and power
+  breakdowns.
+
+- F-427 (P2, FIXED, found by the full suite after the review): the Stage C runner imported the
+  Alpaca data client directly, against the import boundary (`tests/safety/test_import_boundaries.py`).
+  The quote lookup moved to `AlpacaMarketDataSource.quote_half_spread_bps`, with tests.
+
+- F-428 (P2, FIXED): the quote lookup passed vendor exception text through; it now raises a
+  sanitised `MarketDataError` like the bar adapters.
+
+F-423..F-426 do not affect any result: nothing passed Stage B, so Stage C never ran. The runner
+refuses to start until they are fixed.

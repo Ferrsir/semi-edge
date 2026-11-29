@@ -1,4 +1,7 @@
-"""5-minute bar contract and cache for ``intraday_v1`` (#118; spec ``intraday_v1.md``, Data).
+"""Intraday bar contract and cache: 5-minute bars (#118, ``intraday_v1.md``) and 1-minute bars.
+
+Every function takes the bar size in ``minutes`` (default 5, the original contract); 1-minute bars
+are stored beside the 5-minute ones under ``raw/bars/1min`` (``LEAD_LAG_RESEARCH_PLAN.md``, Data).
 
 A frame is indexed by each bar's **start** time in UTC (``ts``), on the 5-minute grid, inside the
 regular session: from the session open to ``close − 5 min``. Pre- and post-market bars are not part
@@ -33,30 +36,44 @@ from semiedge.data.schema import (
 
 INTRADAY_INDEX_NAME = "ts"
 BAR_MINUTES = 5
+SUPPORTED_MINUTES = (1, 5)
+
+
+def _minutes(minutes: int) -> int:
+    if type(minutes) is not int or minutes not in SUPPORTED_MINUTES:  # F-258: not True, not 1.0
+        raise ValueError(f"bar size must be one of {SUPPORTED_MINUTES} minutes")
+    return minutes
+
+
 _SYMBOL = re.compile(r"[A-Z][A-Z0-9.\-]{0,9}")
 _META_COLUMNS = ("feed", "adjustment", "source", "fetched_at")
 
 
-def session_bar_starts(calendar: TradingCalendar, session: date) -> pd.DatetimeIndex:
-    """Every regular-session 5-minute bar start for ``session`` (UTC), honouring early closes."""
+def session_bar_starts(
+    calendar: TradingCalendar, session: date, *, minutes: int = BAR_MINUTES
+) -> pd.DatetimeIndex:
+    """Every regular-session bar start for ``session`` (UTC), honouring early closes."""
+    minutes = _minutes(minutes)
     start = pd.Timestamp(calendar.session_open(session)).tz_convert(UTC)
     last = pd.Timestamp(calendar.session_close(session)).tz_convert(UTC) - timedelta(
-        minutes=BAR_MINUTES
+        minutes=minutes
     )
-    return pd.date_range(start, last, freq=f"{BAR_MINUTES}min", name=INTRADAY_INDEX_NAME)
+    return pd.date_range(start, last, freq=f"{minutes}min", name=INTRADAY_INDEX_NAME)
 
 
-def allowed_bar_starts(calendar: TradingCalendar, sessions: list[date]) -> pd.DatetimeIndex:
+def allowed_bar_starts(
+    calendar: TradingCalendar, sessions: list[date], *, minutes: int = BAR_MINUTES
+) -> pd.DatetimeIndex:
     """All regular-session bar starts for ``sessions`` (UTC); raises on a non-session day."""
     starts: list[pd.Timestamp] = []
     for session in sessions:
         if not calendar.is_session(session):
             raise DataSchemaError(f"{session} is not a session")
-        starts.extend(session_bar_starts(calendar, session))
+        starts.extend(session_bar_starts(calendar, session, minutes=minutes))
     return pd.DatetimeIndex(starts, name=INTRADAY_INDEX_NAME, dtype="datetime64[ns, UTC]")
 
 
-def _check_index(index: pd.Index, symbol: str) -> pd.DatetimeIndex:
+def _check_index(index: pd.Index, symbol: str, minutes: int) -> pd.DatetimeIndex:
     if index.name != INTRADAY_INDEX_NAME:
         raise DataSchemaError(f"{symbol}: index must be named {INTRADAY_INDEX_NAME!r}")
     if not isinstance(index, pd.DatetimeIndex) or index.tz is None:
@@ -65,8 +82,8 @@ def _check_index(index: pd.Index, symbol: str) -> pd.DatetimeIndex:
         raise DataSchemaError(f"{symbol}: index must be UTC without NaT")
     if not index.is_monotonic_increasing or index.has_duplicates:
         raise DataSchemaError(f"{symbol}: bar starts must be strictly increasing")
-    if len(index) and not (index == index.floor(f"{BAR_MINUTES}min")).all():
-        raise DataSchemaError(f"{symbol}: bar starts must sit on the {BAR_MINUTES}-minute grid")
+    if len(index) and not (index == index.floor(f"{minutes}min")).all():
+        raise DataSchemaError(f"{symbol}: bar starts must sit on the {minutes}-minute grid")
     return index
 
 
@@ -90,15 +107,20 @@ def _check_values(frame: pd.DataFrame, symbol: str) -> None:
 
 
 def validate_intraday_frame(
-    frame: pd.DataFrame, *, symbol: str = "?", calendar: TradingCalendar | None = None
+    frame: pd.DataFrame,
+    *,
+    symbol: str = "?",
+    calendar: TradingCalendar | None = None,
+    minutes: int = BAR_MINUTES,
 ) -> None:
-    """Raise :class:`DataSchemaError` unless ``frame`` satisfies the 5-minute bar contract."""
+    """Raise :class:`DataSchemaError` unless ``frame`` satisfies the intraday bar contract."""
+    minutes = _minutes(minutes)
     calendar = calendar if calendar is not None else TradingCalendar()
-    index = _check_index(frame.index, symbol)
+    index = _check_index(frame.index, symbol, minutes)
     _check_values(frame, symbol)
     sessions = sorted({ts.tz_convert("America/New_York").date() for ts in index})
     try:
-        allowed = allowed_bar_starts(calendar, sessions)
+        allowed = allowed_bar_starts(calendar, sessions, minutes=minutes)
     except DataSchemaError as exc:
         raise DataSchemaError(f"{symbol}: bars on a day that is not a session ({exc})") from None
     outside = index.difference(allowed)
@@ -119,10 +141,11 @@ class IntradaySeries:
 
 
 class IntradayBarStore:
-    """One replace-only Parquet file per symbol/feed/adjustment under ``raw/bars/5min``."""
+    """One replace-only Parquet file per symbol/feed/adjustment under ``raw/bars/<minutes>min``."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, minutes: int = BAR_MINUTES) -> None:
         self.root = root.resolve()
+        self.minutes = _minutes(minutes)
 
     def _path(self, symbol: str, feed: DataFeed, adjustment: Adjustment) -> Path:
         if _SYMBOL.fullmatch(symbol) is None:
@@ -131,7 +154,7 @@ class IntradayBarStore:
             self.root
             / "raw"
             / "bars"
-            / f"{BAR_MINUTES}min"
+            / f"{self.minutes}min"
             / f"feed={DataFeed(feed).value}"
             / f"adjustment={Adjustment(adjustment).value}"
             / f"{symbol}.parquet"
@@ -156,7 +179,7 @@ class IntradayBarStore:
             raise ValueError("cannot persist an empty series")
         if fetched_at.tzinfo is None or fetched_at.utcoffset() is None:
             raise ValueError("fetched_at must be timezone-aware")
-        validate_intraday_frame(frame, symbol=symbol, calendar=calendar)
+        validate_intraday_frame(frame, symbol=symbol, calendar=calendar, minutes=self.minutes)
         out = frame.astype("float64").copy()
         out["feed"] = feed.value
         out["adjustment"] = adjustment.value
@@ -190,7 +213,7 @@ class IntradayBarStore:
         if raw["source"].nunique() != 1 or raw["fetched_at"].nunique() != 1:
             raise DataSchemaError(f"{symbol}: intraday cache mixes fetches or sources")
         frame = raw.drop(columns=list(_META_COLUMNS))
-        validate_intraday_frame(frame, symbol=symbol)
+        validate_intraday_frame(frame, symbol=symbol, minutes=self.minutes)
         return IntradaySeries(
             symbol,
             frame,

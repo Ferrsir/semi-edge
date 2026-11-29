@@ -11,6 +11,7 @@ stale for the regime benchmark (fail closed). Error messages never echo raw inpu
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -1332,8 +1333,8 @@ def _cmd_backtest_intraday(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _cmd_data_fetch_intraday(args: argparse.Namespace) -> int:
-    """Fetch completed 5-minute bars and replace each symbol's intraday file (#118)."""
+def _cmd_data_fetch_intraday(args: argparse.Namespace) -> int:  # noqa: PLR0915 - one fetch, in order
+    """Fetch completed 5- or 1-minute bars and replace each symbol's file (#118, #187)."""
     settings, config, _ = _load(args)
     universe = config.universe.all_symbols
     symbols = list(dict.fromkeys(args.symbols or universe))
@@ -1356,16 +1357,16 @@ def _cmd_data_fetch_intraday(args: argparse.Namespace) -> int:
             EXIT_DATA, f"Cannot create the market data client ({type(exc).__name__})."
         ) from None
     if not isinstance(source, AlpacaMarketDataSource):
-        raise CommandError(EXIT_CONFIG, "5-minute bars need the Alpaca data source.")
+        raise CommandError(EXIT_CONFIG, "Intraday bars need the Alpaca data source.")
     try:
-        frames = source.get_intraday_bars(symbols, args.start, end)
+        frames = source.get_intraday_bars(symbols, args.start, end, minutes=args.minutes)
     except MarketDataError:
         raise CommandError(EXIT_DATA, "Market data request failed; nothing was stored.") from None
     except Exception as exc:  # sanitised: vendor errors may carry URLs or response bodies
         raise CommandError(
             EXIT_DATA, f"Market data request failed ({type(exc).__name__}); nothing was stored."
         ) from None
-    store = IntradayBarStore(settings.data_dir)
+    store = IntradayBarStore(settings.data_dir, minutes=args.minutes)
     stored: dict[str, dict[str, object]] = {}
     for symbol in symbols:
         frame = frames.get(symbol)
@@ -1373,7 +1374,7 @@ def _cmd_data_fetch_intraday(args: argparse.Namespace) -> int:
             stored[symbol] = {"rows": 0, "first_bar": None, "last_bar": None}
             continue
         try:
-            store.replace(
+            written = store.replace(
                 symbol,
                 frame,
                 feed=source.feed,
@@ -1384,22 +1385,45 @@ def _cmd_data_fetch_intraday(args: argparse.Namespace) -> int:
             )
         except ValueError as exc:  # includes DataSchemaError; messages name symbol and times
             raise CommandError(EXIT_DATA, f"Refused to store {symbol}: {exc}") from None
+        try:
+            digest = hashlib.sha256(written.read_bytes()).hexdigest()
+        except OSError:  # F-257: the file was replaced; say so instead of leaving no record
+            raise CommandError(
+                EXIT_DATA,
+                f"Stored {symbol} but could not read it back to hash it; re-run this fetch.",
+            ) from None
         stored[symbol] = {
             "rows": len(frame),
             "first_bar": frame.index[0].isoformat(),
             "last_bar": frame.index[-1].isoformat(),
+            # the file's content hash, so a run can be matched to its exact inputs (F-236)
+            "sha256": digest,
+            "path": written.relative_to(settings.data_dir.resolve()).as_posix(),
         }
-    _print_json(
-        {
-            "start": args.start.isoformat(),
-            "end": end.isoformat(),
-            "bar_minutes": 5,
-            "feed": source.feed.value,
-            "adjustment": source.adjustment.value,
-            "fetched_at": now.isoformat(),
-            "symbols": stored,
-        }
-    )
+    manifest = {
+        "start": args.start.isoformat(),
+        "end": end.isoformat(),
+        "bar_minutes": args.minutes,
+        "source": source.source.value,
+        "feed": source.feed.value,
+        "adjustment": source.adjustment.value,
+        "fetched_at": now.isoformat(),
+        "symbols": stored,
+    }
+    # F-256: persist the provenance manifest beside the files it describes
+    folder = settings.data_dir / "raw" / "bars" / f"{args.minutes}min" / "manifests"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"fetch-{now.strftime('%Y%m%dT%H%M%SZ')}-{source.adjustment.value}.json"
+        target = folder / name
+        with target.open("x", encoding="utf-8") as handle:  # never overwrite a manifest
+            json.dump(manifest, handle, indent=1)
+        manifest["manifest"] = target.relative_to(settings.data_dir).as_posix()
+    except OSError:
+        raise CommandError(
+            EXIT_DATA, "Bars were stored but the fetch manifest could not be written."
+        ) from None
+    _print_json(manifest)
     return EXIT_OK
 
 
@@ -1967,8 +1991,10 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915 - one flat parse
     intraday = data_commands.add_parser(
         "fetch-intraday",
         parents=[common],
-        help="fetch completed 5-minute regular-session bars; replaces each symbol's 5-minute file",
+        help="fetch completed regular-session 5-minute (default) or 1-minute bars; "
+        "replaces each symbol's file of that bar size",
     )
+    intraday.add_argument("--minutes", type=int, choices=(5, 1), default=5)
     intraday.add_argument("--symbols", nargs="+", metavar="SYMBOL")
     intraday.add_argument("--start", type=_iso_date, metavar="YYYY-MM-DD", required=True)
     intraday.add_argument("--end", type=_iso_date, metavar="YYYY-MM-DD")
