@@ -45,6 +45,7 @@ SEED = 20261128
 class Panel:
     sessions: list[date]
     returns: dict[str, np.ndarray]  # symbol -> (days, MINUTES), NaN where missing
+    minutes_per_day: np.ndarray  # bars in each session's calendar grid (early closes < 390)
 
 
 def build_panel(
@@ -54,6 +55,7 @@ def build_panel(
     """Minute returns on the session grid; zero-volume bars count as missing (plan, Data)."""
     returns: dict[str, np.ndarray] = {}
     grids = [session_bar_starts(calendar, s, minutes=1) for s in sessions]
+    minutes_per_day = np.array([len(g) for g in grids])
     for sym in symbols:
         out = np.full((len(sessions), MINUTES), np.nan)
         frame = frames.get(sym)
@@ -68,43 +70,64 @@ def build_panel(
                 r[1:] = np.diff(c)  # NaN when either close is missing
                 out[d, : len(grid)] = r
         returns[sym] = out
-    return Panel(sessions, returns)
+    return Panel(sessions, returns, minutes_per_day)
 
 
-def pair_factor(panel: Panel, stocks: tuple[str, ...], a: str, b: str) -> np.ndarray:
+def pair_factor(
+    panel: Panel, stocks: tuple[str, ...], a: str, b: str, *, minimum: int = MIN_FACTOR
+) -> np.ndarray:
     others = [panel.returns[s] for s in stocks if s not in (a, b)]
     stack = np.stack(others)  # (k, days, MINUTES)
     count = np.sum(~np.isnan(stack), axis=0)
     total = np.nansum(stack, axis=0)
     with np.errstate(invalid="ignore", divide="ignore"):
         mean = total / count
-    mean[count < MIN_FACTOR] = np.nan
-    return mean
+    mean[count < minimum] = np.nan
+    return np.asarray(mean, dtype=float)
 
 
-def residuals(y: np.ndarray, q: np.ndarray, s: np.ndarray | None) -> np.ndarray:
-    """``y - X beta_d`` where ``beta_d`` is fitted on the previous BETA_SESSIONS days only."""
+def residuals(
+    y: np.ndarray, q: np.ndarray, s: np.ndarray | None, minutes_per_day: np.ndarray
+) -> tuple[np.ndarray, dict[str, int]]:
+    """``y - X beta_d`` with ``beta_d`` fitted on the previous BETA_SESSIONS days only.
+
+    Training uses complete minutes m >= 1 (F-276). A session is complete when every one of its
+    calendar minutes 1..M-1 has the target and every regressor (F-277). A day is skipped, and the
+    reason counted (F-280), without history, with fewer than MIN_BETA_SESSIONS complete sessions in
+    the window, or when the window's design matrix has a condition number above MAX_COND (F-278).
+    """
     days = y.shape[0]
     cols = [np.ones_like(y), q] if s is None else [np.ones_like(y), q, s]
     x = np.stack(cols, axis=-1)  # (days, MINUTES, k)
     ok = ~np.isnan(y) & np.all(~np.isnan(x), axis=-1)
-    x0 = np.where(ok[..., None], x, 0.0)
-    y0 = np.where(ok, y, 0.0)
+    train = ok.copy()
+    train[:, 0] = False  # the opening minute is scored, never trained on
+    x0 = np.where(train[..., None], x, 0.0)
+    y0 = np.where(train, y, 0.0)
     xtx = np.einsum("dmi,dmj->dij", x0, x0)  # per-day sufficient statistics
     xty = np.einsum("dmi,dm->di", x0, y0)
-    complete = ok.sum(axis=1) > 0
+    complete = np.array(
+        [bool(train[d, 1 : minutes_per_day[d]].all()) for d in range(days)], dtype=bool
+    )
     out = np.full_like(y, np.nan)
+    skipped = {"no_history": min(days, BETA_SESSIONS), "few_complete_sessions": 0,
+               "ill_conditioned": 0}  # fmt: skip
     for d in range(BETA_SESSIONS, days):
         window = slice(d - BETA_SESSIONS, d)  # strictly before day d
         if complete[window].sum() < MIN_BETA_SESSIONS:
+            skipped["few_complete_sessions"] += 1
             continue
-        a = xtx[window].sum(axis=0)
-        if not np.isfinite(a).all() or np.linalg.cond(a) > MAX_COND:
+        a = xtx[window][complete[window]].sum(axis=0)
+        b = xty[window][complete[window]].sum(axis=0)
+        # cond(X) = sqrt(cond(X'X)) for the stacked design of the window's complete sessions
+        if not np.isfinite(a).all() or np.sqrt(np.linalg.cond(a)) > MAX_COND:
+            skipped["ill_conditioned"] += 1
             continue
-        beta = np.linalg.solve(a, xty[window].sum(axis=0))
+        beta = np.linalg.solve(a, b)
         fit = x[d] @ beta
         out[d] = np.where(ok[d], y[d] - fit, np.nan)
-    return out
+    skipped["scored_days"] = int(np.any(~np.isnan(out), axis=1).sum())
+    return out, skipped
 
 
 def _day_stats(x: np.ndarray, y: np.ndarray, lags: tuple[int, ...]) -> np.ndarray:
@@ -131,7 +154,7 @@ def _corr(stats: np.ndarray) -> np.ndarray:
         cov = sxy / n - (sx / n) * (sy / n)
         vx = sxx / n - (sx / n) ** 2
         vy = syy / n - (sy / n) ** 2
-        return cov / np.sqrt(vx * vy)
+        return np.asarray(cov / np.sqrt(vx * vy), dtype=float)
 
 
 def bootstrap_days(days: int, *, b: int = BOOTSTRAP, seed: int = SEED) -> np.ndarray:
@@ -143,6 +166,9 @@ def xcorr(
     x: np.ndarray, y: np.ndarray, draws: np.ndarray, lags: tuple[int, ...] = LAGS
 ) -> dict[str, Any]:
     stats = _day_stats(x, y, lags)
+    n_by_lag = stats[:, :, 0].sum(axis=0)
+    if not (n_by_lag > 2).all():  # F-280: a relation with no aligned data is reported, not raised
+        return {"lags": list(lags), "empty": True, "n_by_lag": [int(v) for v in n_by_lag]}
     point = _corr(stats.sum(axis=0))
     boot = np.stack([_corr(stats[idx].sum(axis=0)) for idx in draws])
     lo, hi = np.nanpercentile(boot, [2.5, 97.5], axis=0)
@@ -152,7 +178,8 @@ def xcorr(
         "corr": [round(float(v), 5) for v in point],
         "lo": [round(float(v), 5) for v in lo],
         "hi": [round(float(v), 5) for v in hi],
-        "n": int(stats[:, lags.index(0) if 0 in lags else 0, 0].sum()),
+        "n_by_lag": [int(v) for v in n_by_lag],  # F-279: aligned pairs at each lag
+        "n_by_day": [int(v) for v in stats[:, lags.index(0) if 0 in lags else 0, 0]],
         "peak_lag": lags[best],
         "peak_corr": round(float(point[best]), 5),
         "peak_ci": [round(float(lo[best]), 5), round(float(hi[best]), 5)],

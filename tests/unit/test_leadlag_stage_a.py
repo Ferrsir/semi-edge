@@ -23,6 +23,8 @@ def test_a_planted_two_minute_lead_peaks_at_lag_plus_two():
     b[:, 2:] += 0.8 * a[:, :-2]  # B follows A two minutes later, within each day
     out = sa.xcorr(a, b, sa.bootstrap_days(D, b=200))
     assert out["peak_lag"] == 2
+    assert out["n_by_lag"][out["lags"].index(10)] == D * (M - 10)
+    assert len(out["n_by_day"]) == D
     assert out["peak_ci"][0] > 0.3
     zero = out["lags"].index(0)
     assert out["lo"][zero] < 0.05 < out["hi"][out["lags"].index(2)]
@@ -37,24 +39,61 @@ def test_cross_day_pairs_are_never_formed():
     assert np.isnan(sa._corr(stats.sum(axis=0))[0])
 
 
+FULL = np.full(D, M)
+
+
 def test_residual_betas_use_only_earlier_days():
     rng = np.random.default_rng(3)
     q, s = _series(rng), _series(rng)
     y = 1.5 * q + 0.7 * s + _series(rng, 0.3)
-    base = sa.residuals(y, q, s)
+    base, skips = sa.residuals(y, q, s, FULL)
     assert np.isnan(base[: sa.BETA_SESSIONS]).all()  # no history, no residual
+    assert skips["no_history"] == sa.BETA_SESSIONS
     later = y.copy()
     later[40:] += 5.0  # change the future
-    np.testing.assert_allclose(sa.residuals(later, q, s)[:40], base[:40])
+    np.testing.assert_allclose(sa.residuals(later, q, s, FULL)[0][:40], base[:40])
     today = y.copy()
     today[30] += 0.01  # change day 30 only: its betas must not move
-    np.testing.assert_allclose(sa.residuals(today, q, s)[30], base[30] + 0.01)
+    np.testing.assert_allclose(sa.residuals(today, q, s, FULL)[0][30], base[30] + 0.01)
+
+
+def test_opening_minutes_never_enter_the_fit():
+    rng = np.random.default_rng(5)
+    q, s = _series(rng), _series(rng)
+    y = 1.5 * q + 0.7 * s + _series(rng, 0.3)
+    base, _ = sa.residuals(y, q, s, FULL)
+    moved = y.copy()
+    moved[:30, 0] += 1.0  # historical opening minutes only
+    np.testing.assert_allclose(sa.residuals(moved, q, s, FULL)[0][30:, 1:], base[30:, 1:])
+
+
+def test_sessions_with_gaps_are_not_complete_and_skips_are_counted():
+    rng = np.random.default_rng(6)
+    q, s = _series(rng), _series(rng)
+    y = 1.5 * q + _series(rng, 0.3)
+    sparse = y.copy()
+    sparse[:, 2:] = np.nan  # every session has just two usable minutes
+    out, skips = sa.residuals(sparse, q, s, FULL)
+    assert np.isnan(out).all()
+    assert skips["few_complete_sessions"] == D - sa.BETA_SESSIONS
+    assert skips["scored_days"] == 0
+    early = FULL.copy()
+    early[25] = 210  # an early close is complete with its own 210 minutes
+    y2 = y.copy()
+    y2[25, 210:] = np.nan
+    assert sa.residuals(y2, q, s, early)[1]["few_complete_sessions"] == 0
+
+
+def test_an_empty_relation_is_reported_not_raised():
+    empty = np.full((D, M), np.nan)
+    out = sa.xcorr(empty, empty, sa.bootstrap_days(D, b=10))
+    assert out["empty"] is True
 
 
 def test_pair_factor_excludes_both_stocks_and_needs_enough_names():
     rng = np.random.default_rng(4)
     names = tuple(f"S{i}" for i in range(12))
-    panel = sa.Panel([date(2020, 1, 2)] * D, {n: _series(rng) for n in names})
+    panel = sa.Panel([date(2020, 1, 2)] * D, {n: _series(rng) for n in names}, np.full(D, M))
     f = sa.pair_factor(panel, names, "S0", "S1")
     expect = np.mean([panel.returns[n] for n in names[2:]], axis=0)
     np.testing.assert_allclose(f, expect)
