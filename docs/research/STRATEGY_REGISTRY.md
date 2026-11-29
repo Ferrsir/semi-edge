@@ -166,5 +166,15 @@ Conventions for every entry below:
 
 ## Proposed
 
-The lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`) adds H1 to H4 as `PROPOSED`.
-None has data, an engine or a result yet.
+The lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`) adds H1 to H4.
+
+### H1: minute-level lead-lag (1,632 tests)
+
+- Data: 1-minute SIP bars, 2019-2022 (block D), 20 symbols, hashed manifest.
+- Stage B (decision version v2): 399 of 1,632 tests fitted, 0 rejected by Romano-Wolf at 5%.
+- Status: **FAILED** (null result). Stage C and V not run; V's bars not fetched. Details and
+  commands: `docs/research/LEAD_LAG_RESEARCH_RESULTS.md`.
+
+H2 to H4 remain `PROPOSED`. H2 can now be confirmed only on forward data (its spec was not
+committed before the Stage A report was opened). H3 and H4 can still be confirmed on V, which no
+test has read, if their specs are committed first.

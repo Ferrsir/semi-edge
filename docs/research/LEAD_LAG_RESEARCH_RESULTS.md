@@ -57,5 +57,29 @@ recent move, QQQ, the sector and the time of day, and corrects for 1,632 tests.
 
 ## Stage B: predictive test
 
-Not run yet. The engine and runner are in independent review, as the plan requires before any
-block D run.
+**Result: no test passes. H1 is a null result and is FAILED** (plan, "Selection and Stage V").
+Stage C and Stage V do not run, and V's bars are not fetched.
+
+Runs on block D (2019-2022), engine reviewed by Codex before the run (PASS at `1c4784b`):
+
+| Version | Command (commit) | Report SHA-256 | Fitted | Romano-Wolf rejected | Pass walk-forward |
+|---|---|---|---|---|---|
+| v1, every session complete | `python -m semiedge.research.run_stage_b --data-dir data --output data/reports/leadlag/stage_b-fa0e37b` (`fa0e37b`) | `3ddee251...` | 48 of 1,632 | 4 | 3 (all SMH->AMAT) |
+| **v2, 95% complete (decides)** | `python -m semiedge.research.run_stage_b --data-dir data --output data/reports/leadlag/stage_b-213de7e-v2 --version v2` (`213de7e`) | `c24901be...` | 399 of 1,632 | **0** | **0** |
+
+`213de7e` only adds the `--version` switch to run v2 alone (the first attempt to run both versions
+together was stopped by low memory after v1 finished); it changes no statistic.
+
+- Tests that could not be fitted fail by the plan's rules, not by choice: in v2, 564 have fewer
+  than 500 scorable observations and 669 have more than 5% of their signals unscorable.
+- The largest v2 statistics are all AMAT following SMH or the sector factor (t = 4.55 for
+  SMH->AMAT k=1 h=30), and none clears the family-wise 5% bar across the 399 fitted tests.
+- The size, read as description only: in the strongest test, one standard deviation of the
+  leader's signal predicts about 0.4 bps of AMAT residual return (about 1 bps at the z >= 3 event
+  threshold Stage C would use), against a round trip of about 20 bps with the assumed costs. Even
+  a test that cleared the statistical bar would have been far below the cost of trading it.
+- v1 rejected 4 of its 48 fitted tests because a smaller family has a lower bar. It is not the
+  decision version, and the same relation does not survive in v2.
+
+Per the plan, this result does not lead to widened thresholds, added horizons, other factor
+definitions or another bar size on D or V.
