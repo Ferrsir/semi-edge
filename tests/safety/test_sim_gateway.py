@@ -444,3 +444,15 @@ def test_a_sub_cent_fraction_price_is_refused():
     gw.on_bar(_k(1), {"NVDA": _bar(100.0)})
     with pytest.raises(OrderRejected, match="implausible"):
         gw.send_order(_oco(target=102.0, stop=1e-9))
+
+
+def test_an_entry_without_a_bar_on_its_fill_bar_expires():
+    """intraday_execution.md 9.7 (F-355): parity with the backtests' missing_fill_bar."""
+    gw, _ = _gw()
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0), "AMD": _bar(50.0)})
+    sent = gw.send_order(_buy(5))
+    gw.on_bar(_k(1), {"AMD": _bar(50.0)})  # no NVDA bar at k+1
+    gw.on_bar(_k(2), {"NVDA": _bar(100.0)})
+    order = gw.lookup_order(sent.client_order_id)
+    assert (order.status, order.filled_qty) == (BrokerOrderStatus.EXPIRED, 0)
+    assert gw.get_positions() == ()

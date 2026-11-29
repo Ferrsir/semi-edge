@@ -158,7 +158,12 @@ class SimGateway:
         for order in self._live(lambda o: o.ask.order_class == "simple"):
             bar = bars.get(order.ask.symbol)
             if bar is None:
-                continue  # no trade for that symbol in this bar: the market order waits
+                if order.ask.side is OrderSide.BUY:
+                    # an entry fills on its first bar or not at all, as the backtests'
+                    # missing_fill_bar (intraday_execution.md 9.7, F-355)
+                    order.status = BrokerOrderStatus.EXPIRED
+                    order.updated_at = self.clock.now()
+                continue  # a sell (flatten) waits for the symbol's next bar
             if order.ask.side is OrderSide.BUY:
                 self._fill(order, bar.o * (1 + slip), bar_start)
             else:
