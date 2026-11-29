@@ -422,3 +422,13 @@ def test_quantities_that_could_overflow_accounting_are_refused(model):
         gw.send_order(huge)
     assert gw.list_orders(status="all", after=None) == ()
     assert math.isfinite(gw.get_account_snapshot().equity)
+
+
+def test_protection_prices_are_bounded_like_bar_prices():
+    """F-271 (Codex, c18179e): an OCO at 1e308 used to fill and overflow settlement."""
+    gw, _ = _entered()
+    with pytest.raises(OrderRejected, match="implausible"):
+        gw.send_order(_oco(target=1.1e308, stop=1e308))
+    with pytest.raises(ValueError, match="finite"):
+        _oco(target=float("inf"), stop=99.0)  # refused by the gateway contract itself
+    assert math.isfinite(gw.get_account_snapshot().equity)
