@@ -1,7 +1,7 @@
-# ADR-019 (PROPOSED): price-capped entries so a gap cannot breach the risk budget
+# ADR-019 (ACCEPTED): price-capped entries so a gap cannot breach the risk budget
 
-Status: **PROPOSED, needs the owner's decision.** Nothing here changes code or results until it
-is accepted. Findings: F-189 (P1) and F-200 (P2) in `AUDIT_REPORT.md`.
+Status: **ACCEPTED, option B (owner decision, 2026-11-29).** The spec amendment (§3.2, §6.3)
+and the code change follow in their own PRs, in the order listed under "What accepting B changes". Findings: F-189 (P1) and F-200 (P2) in `AUDIT_REPORT.md`.
 
 ## Problem
 
@@ -48,7 +48,7 @@ What accepting B changes:
 4. Results: every strategy is already FAILED, so no decision depends on a re-run. The replays are
    re-run once under the new rule and both versions are reported, as rule 3 requires.
 
-## Decision needed
+## Decision
 
-Accept B, choose another option, or leave it open. Until a decision, the code stays as it is and
-no strategy result depends on it.
+The owner accepted option B on 2026-11-29. Until the follow-up PRs merge, the code behaves as
+described under Problem, and no strategy result depends on it (all are FAILED or RETIRED).
