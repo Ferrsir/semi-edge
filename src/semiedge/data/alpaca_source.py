@@ -76,18 +76,22 @@ class AlpacaMarketDataSource:
 
         if ts.tzinfo is None:
             raise ValueError("quote time must be timezone-aware")
-        response = self.client.get_stock_quotes(
-            StockQuotesRequest(
-                symbol_or_symbols=symbol, start=ts - max_age, end=ts, feed=self._feed
+        try:
+            response = self.client.get_stock_quotes(
+                StockQuotesRequest(
+                    symbol_or_symbols=symbol, start=ts - max_age, end=ts, feed=self._feed
+                )
             )
-        )
-        if isinstance(response, dict):
-            raise ValueError("raw vendor responses are unsupported")
-        df: pd.DataFrame = response.df
-        if df.empty:
-            return None
-        last = df.iloc[-1]
-        bid, ask = float(last["bid_price"]), float(last["ask_price"])
+            if isinstance(response, dict):
+                raise ValueError("raw vendor responses are unsupported")
+            df: pd.DataFrame = response.df
+            if df.empty:
+                return None
+            last = df.iloc[-1]
+            bid, ask = float(last["bid_price"]), float(last["ask_price"])
+        except Exception:
+            # Vendor exceptions and values can embed URLs/credentials; do not propagate their text.
+            raise MarketDataError("Quote request or response failed") from None
         mid = (bid + ask) / 2
         if not (bid > 0 and ask > bid and (ask - bid) <= max_spread_of_mid * mid):
             return None

@@ -339,3 +339,23 @@ def test_quote_half_spread_rejects_naive_time() -> None:
             max_spread_of_mid=0.01,
         )
     client.get_stock_quotes.assert_not_called()
+
+
+def test_quote_failures_never_echo_vendor_text() -> None:
+    """F-428: request errors and malformed prices are sanitised like the bar adapters."""
+    marker = "SECRET-MARKER-xyz"
+    ts = datetime(2020, 3, 2, 15, 31, tzinfo=UTC)
+    failing = Mock(spec=["get_stock_quotes"])
+    failing.get_stock_quotes.side_effect = RuntimeError(f"https://x?key={marker}")
+    bad, _ = _quote_source([])
+    bad.client.get_stock_quotes.return_value = Mock(
+        df=pd.DataFrame({"bid_price": [marker], "ask_price": [1.0]})
+    )
+    for source in (AlpacaMarketDataSource(failing, DataFeed.SIP, Adjustment.SPLIT), bad):
+        with pytest.raises(MarketDataError) as info:
+            source.quote_half_spread_bps(
+                "AMAT", ts, max_age=timedelta(seconds=2), max_spread_of_mid=0.01
+            )
+        assert marker not in str(info.value)
+        assert info.value.__cause__ is None
+        assert info.value.__suppress_context__

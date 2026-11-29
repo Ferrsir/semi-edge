@@ -841,5 +841,8 @@ use of V to commit timing, and fixes the forward test's duration and pass rule.
   Alpaca data client directly, against the import boundary (`tests/safety/test_import_boundaries.py`).
   The quote lookup moved to `AlpacaMarketDataSource.quote_half_spread_bps`, with tests.
 
+- F-428 (P2, FIXED): the quote lookup passed vendor exception text through; it now raises a
+  sanitised `MarketDataError` like the bar adapters.
+
 F-423..F-426 do not affect any result: nothing passed Stage B, so Stage C never ran. The runner
 refuses to start until they are fixed.
