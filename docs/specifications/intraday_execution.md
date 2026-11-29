@@ -365,3 +365,15 @@ normally; only after it does the `flatten_no_bar` path apply.
 sequence runs after BAR_CLOSE has finished bar `n - 2`, at `close - 5 minutes` plus
 `bar_settle_seconds`, and the flatten fills at bar `n - 1`'s open. §9.9's "bar 76" and "15:55" are
 the full-day case of this rule.
+
+### 9.11 Revision after the Codex re-review of `804465b` (F-376)
+
+**F-376: the exit fill rule comes from the strategy as well.** The replay families also differ on
+exits: `intraday.replay` fills a target at the target price even when a later bar opens above it
+(reason `target`), while `intraday_dip._bar_exit` fills that gap at the open (`target_gap`).
+Each adapter therefore also exposes the bar-exit function its backtest uses
+(`bar_exit(bar, position, k, n)` returning a reason and price, or nothing), and SimGateway prices
+protective exits with it instead of the shared rule in §4. The adapter is the single source of
+both fill rules, so SIM reproduces each family's prices and reasons by construction. Acceptance
+adds one parity case per family for a bar that opens above the target and one for a bar that opens
+below the stop.
