@@ -27,8 +27,7 @@ research tooling work; the automated paper-trading loop does not exist yet.
 
 ## Waiting on the owner
 
-1. Decide N1:U16 (F-236): pre-register and test once, forward-test only, or drop.
-2. Decide ADR-019 (PR #190).
+Nothing at the moment. Decided 2026-11-29: ADR-019 option B accepted (#190); N1:U16 dropped (F-236).
 
 Governance (owner decisions, 2026-11-29): GitHub no longer requires code-owner review or dismisses
 approvals on push. Merges are gated by the required checks and a cross-provider exact-head review;

@@ -101,3 +101,7 @@ The published result stands as the registered run. N1:U16's holdout has **not** 
 selection that depends on which cache snapshot is read is a reproducibility failure (F-236),
 not evidence, and running the holdout now would be choosing the snapshot after seeing it pass.
 Caches will carry content hashes from now on so runs can be matched to their inputs.
+
+Decision (2026-11-29, owner delegated to the lead): N1:U16 is **dropped**. Its holdout will not be
+run and it is not forward-tested. The registered run found no qualifying pair, and a candidate
+that qualifies only on one fetch of the same data is not one to spend a holdout on.
