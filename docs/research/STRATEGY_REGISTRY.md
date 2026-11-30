@@ -164,6 +164,34 @@ Conventions for every entry below:
   `docs/specifications/trend_v1_forward.md`); running it needs an owner decision, and it would be a
   record of a failed rule, not a forward test of a validated one.
 
+### xtrend_v1: monthly cross-asset trend (ETFs)
+
+- Exception to this registry's data conventions: dividend-adjusted (`adjustment=all`) Alpaca SIP
+  daily bars of 10 ETFs and SHY, so returns include distributions; data to 2026-11-27.
+- Spec `docs/specifications/xtrend_v1.md` (#196, #197), frozen before its data; one rule, one run.
+  Command (at `97d839a`): `python -m semiedge.research.run_xtrend --data-dir data --output
+  data/reports/xtrend/run-97d839a`; report SHA-256 `7deb55a9...`.
+- 2017-02 to 2026-11, 118 months, 5 bps per side; drawdowns on month-end equity:
+
+  | | Annual | Sharpe vs cash | Max DD |
+  |---|---|---|---|
+  | xtrend_v1 | 8.37% | 0.585 | -18.9% |
+  | 60/40 (B1) | 9.15% | 0.769 | -20.4% |
+  | SPY (B2) | 14.22% | 0.827 | -23.9% |
+  | Equal weight (B3) | 8.96% | 0.685 | -21.0% |
+  | Cash (SHY) | 1.80% | — | -5.4% |
+
+- Gates: G1 pass, G2 fail, G3 fail (limit -14.4%), G4 fail (10 bps: 8.06%, 0.561, -19.2%),
+  G5 pass (5.85%). Status: **FAILED**.
+- Annual returns: 2017 (from Feb) +19.5%, 2018 -10.6%, 2019 +7.8%, 2020 +15.1%, 2021 +17.1%,
+  2022 -9.6%, 2023 +9.3%, 2024 +16.2%, 2025 +26.4%, 2026 (to 27 Nov) -2.1%.
+- Months each symbol was held (of 118, once per month per symbol): QQQ 74, GLD 50, SPY 37,
+  EEM 37, DBC 36, IWM 33, VNQ 25, EFA 22, TLT 17, SHY 10, IEF 5.
+- Turnover 5.67 a year; Sharpe difference with 60/40 -0.18 (descriptive 90% interval
+  -0.59..+0.31); minimum track record 101 months against 118 available.
+- Account view (caps, not exposure held): `5k` 6.35% a year, max DD -14.5%; default 1.31%,
+  max DD -3.0%. Full detail: `docs/results/xtrend_v1.md`.
+
 ## Proposed
 
 The lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`) adds H1 to H4.

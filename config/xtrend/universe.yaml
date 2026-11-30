@@ -1,0 +1,18 @@
+# xtrend_v1 universe (docs/specifications/xtrend_v1.md, #196), fixed in the spec.
+# Used only with --config-dir config/xtrend to fetch data. NOT the trading universe.
+
+regime_benchmark: SPY
+comparison_benchmarks: [SPY, QQQ]
+
+members:
+  - {symbol: "IWM", name: "IWM", group: xtrend, role: tradable}
+  - {symbol: "EFA", name: "EFA", group: xtrend, role: tradable}
+  - {symbol: "EEM", name: "EEM", group: xtrend, role: tradable}
+  - {symbol: "VNQ", name: "VNQ", group: xtrend, role: tradable}
+  - {symbol: "TLT", name: "TLT", group: xtrend, role: tradable}
+  - {symbol: "IEF", name: "IEF", group: xtrend, role: tradable}
+  - {symbol: "GLD", name: "GLD", group: xtrend, role: tradable}
+  - {symbol: "DBC", name: "DBC", group: xtrend, role: tradable}
+  - {symbol: "SHY", name: "SHY", group: xtrend, role: tradable}
+  - {symbol: SPY, name: SPDR S&P 500 ETF, group: benchmark, role: benchmark}
+  - {symbol: QQQ, name: Invesco QQQ Trust, group: benchmark, role: benchmark}
