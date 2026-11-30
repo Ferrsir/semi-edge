@@ -195,7 +195,8 @@ def test_planted_bursts_trigger_with_cooldown() -> None:
     assert 12 not in set(amd["bin"])
     assert 30 in set(amd["bin"])
     assert ev["session"].min() >= sessions[20]  # no sigma before 20 sessions of history
-    assert list(ev.columns[:5]) == ["symbol", "session", "bin", "u", "status"]
+    assert list(ev.columns[: len(h5.EVENT_COLUMNS)]) == list(h5.EVENT_COLUMNS)
+    assert {"status", "R", "R_stress", "y"} <= set(ev.columns)
     assert set(h5.FEATURES) <= set(ev.columns)
 
 
@@ -240,3 +241,21 @@ def test_missing_benchmark_is_refused() -> None:
     del cubes["SMH"]
     with pytest.raises(ValueError, match="SMH: no minute data"):
         h5.events(cubes)
+
+
+def test_features_first_then_outcomes() -> None:
+    """F-563: triggers and features exist without outcomes; attaching outcomes later is equal."""
+    sessions, frames = _planted()
+    cubes = _cubes(frames, sessions)
+    bare = h5.events(cubes, with_outcomes=False)
+    assert list(bare.columns) == list(h5.EVENT_COLUMNS)
+    pd.testing.assert_frame_equal(h5.attach_outcomes(cubes, bare), h5.events(cubes))
+
+
+def test_no_trigger_keeps_the_schema() -> None:
+    """F-565: zero events still give the full column set."""
+    sessions = _sessions(3)
+    ev = h5.events(_cubes(_frames(sessions), sessions))  # under 20 sessions: no sigma, no trigger
+    assert ev.empty
+    assert list(ev.columns[: len(h5.EVENT_COLUMNS)]) == list(h5.EVENT_COLUMNS)
+    assert {"status", "R", "R_stress", "y"} <= set(ev.columns)

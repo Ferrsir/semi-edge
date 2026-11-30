@@ -245,8 +245,14 @@ def r_multiple(o: Outcome, u: float, cost: float) -> float:
 # ------------------------------------------------------------------ the event table
 
 
-def events(cubes: dict[str, Cube]) -> pd.DataFrame:  # noqa: PLR0915
-    """Every trigger of the 16 stocks with its 18 features, status and R at both costs."""
+EVENT_COLUMNS: tuple[str, ...] = ("symbol", "session", "day", "bin", "u", *FEATURES)
+
+
+def events(cubes: dict[str, Cube], *, with_outcomes: bool = True) -> pd.DataFrame:
+    """Every trigger of the 16 stocks with its 18 features (and, by default, its outcome).
+
+    The frame always has ``EVENT_COLUMNS`` (plus the outcome columns), even with no trigger.
+    """
     for sym in (*STOCKS, "SMH", "QQQ"):
         if sym not in cubes:
             raise ValueError(f"{sym}: no minute data")
@@ -308,18 +314,30 @@ def events(cubes: dict[str, Cube]) -> pd.DataFrame:  # noqa: PLR0915
                 float(trig[s][d, :k].sum()),
                 float(per_bin_count[d, k]),
             ]
-            u = sigma * math.sqrt(6)
-            out = outcome(c, d, k, u)
-            row = {"symbol": s, "session": first.sessions[d], "bin": int(k), "u": u,
-                   "status": out.status}  # fmt: skip
+            row: dict[str, object] = {"symbol": s, "session": first.sessions[d], "day": int(d),
+                                      "bin": int(k), "u": sigma * math.sqrt(6)}  # fmt: skip
             row.update({f: float(v) for f, v in zip(FEATURES, feats, strict=True)})
-            if out.status == "ok":
-                row["R"] = r_multiple(out, u, DECISION_COST)
-                row["R_stress"] = r_multiple(out, u, STRESS_COST)
-            else:
-                row["R"] = row["R_stress"] = np.nan
             rows.append(row)
-    frame = pd.DataFrame(rows)
-    if not frame.empty:
-        frame["y"] = (frame["R"] > 0).astype(int)
+    frame = pd.DataFrame(rows, columns=list(EVENT_COLUMNS))
+    if with_outcomes:
+        frame = attach_outcomes(cubes, frame)
     return frame
+
+
+def attach_outcomes(cubes: dict[str, Cube], ev: pd.DataFrame) -> pd.DataFrame:
+    """Status, R at both costs and the label, from minutes after each trigger (F-563).
+
+    Kept apart from ``events`` so a test can score every trigger before any outcome exists.
+    """
+    status, r, r_stress = [], [], []
+    for sym, d, k, u in zip(ev["symbol"], ev["day"], ev["bin"], ev["u"], strict=True):
+        out = outcome(cubes[sym], int(d), int(k), float(u))
+        status.append(out.status)
+        ok = out.status == "ok"
+        r.append(r_multiple(out, float(u), DECISION_COST) if ok else np.nan)
+        r_stress.append(r_multiple(out, float(u), STRESS_COST) if ok else np.nan)
+    out_frame = ev.assign(status=pd.Series(status, index=ev.index, dtype=object),
+                          R=pd.Series(r, index=ev.index, dtype=float),
+                          R_stress=pd.Series(r_stress, index=ev.index, dtype=float))  # fmt: skip
+    out_frame["y"] = (out_frame["R"] > 0).astype(int)
+    return out_frame

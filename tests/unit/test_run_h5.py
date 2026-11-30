@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import date, timedelta
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -104,3 +107,55 @@ def test_refit_is_byte_identical() -> None:
     a = hashlib.sha256(pickle.dumps(rh.fit(ev))).hexdigest()
     b = hashlib.sha256(pickle.dumps(rh.fit(ev.copy()))).hexdigest()
     assert a == b
+
+
+def test_v5_ranks_zero_event_sessions_too() -> None:
+    """F-566: with fewer than five positive sessions, zero-sum sessions are removed first."""
+    start = date(2023, 1, 3)
+    sessions = [start + timedelta(days=i) for i in range(20)]
+    # two positive sessions, many negative ones, and sessions with no accepted event at all
+    rs = [1.0, 1.0] + [-0.1] * 10
+    days = [sessions[0], sessions[1]] + [sessions[2 + i % 5] for i in range(10)]
+    out = rh.v_gates(_v(rs, days), np.ones(len(rs)), 0.5, sessions)
+    removed = [date.fromisoformat(d) for d in out["top5_sessions_removed"]]
+    assert removed[:2] == [sessions[0], sessions[1]]
+    assert all(d not in days[2:] for d in removed[2:])  # zero-event sessions, not losers
+    assert out["mean_R_without_top5"] == pytest.approx(-0.1)
+
+
+def test_empty_v_reports_failure_not_a_crash() -> None:
+    """F-565: no events at all fails V1 and V6 cleanly."""
+    empty = _v([], [])
+    g = rh.v_gates(empty, np.empty(0), 0.5, [date(2023, 1, 3)])["gates"]
+    assert g["V1"] is False
+    assert g["passes"] is False
+    assert rh.score(object(), empty.assign(**{f: [] for f in h5.FEATURES})).shape == (0,)
+
+
+def test_freeze_mismatch_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """F-561: the V test stops when the committed freeze does not match the files in use."""
+    frozen = tmp_path / "h5-freeze.json"
+    frozen.write_text(json.dumps({
+        "spec_sha256": "0" * 64, "uv_lock_sha256": "0" * 64, "features": list(h5.FEATURES),
+        "d_validation_report_sha256": "0" * 64, "threshold": 0.55,
+    }), encoding="utf-8")  # fmt: skip
+    monkeypatch.setattr(rh, "FREEZE", frozen)
+    monkeypatch.setattr(rh, "committed", lambda path: None)
+    with pytest.raises(rh.H5FailedError, match=r"freeze does not match: spec, uv\.lock"):
+        rh.check_freeze()
+
+
+def test_cache_with_bars_outside_its_block_is_refused(tmp_path: Path) -> None:
+    """F-562: a V cache holding a D bar (or a changed file) is not read."""
+    base = tmp_path / "raw" / "bars" / "1min" / "feed=sip" / "adjustment=split"
+    base.mkdir(parents=True)
+    expected = {}
+    for s in rh.SYMBOLS:
+        idx = pd.DatetimeIndex([pd.Timestamp("2022-12-30 15:00", tz="UTC")], name="timestamp")
+        pd.DataFrame({"close": [1.0]}, index=idx).to_parquet(base / f"{s}.parquet")
+        expected[s] = hashlib.sha256((base / f"{s}.parquet").read_bytes()).hexdigest()[:16]
+    with pytest.raises(rh.H5FailedError, match="outside its block"):
+        rh.check_cache(tmp_path, expected, rh.V_START, rh.V_END)
+    expected["NVDA"] = "0" * 16
+    with pytest.raises(rh.H5FailedError, match="NVDA: input"):
+        rh.check_cache(tmp_path, expected, rh.V_START, rh.V_END)
