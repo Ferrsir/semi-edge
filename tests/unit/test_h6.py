@@ -360,3 +360,173 @@ def test_fetch_times_must_be_valid(tmp_path: Path, bad: object) -> None:
     t.to_parquet(p)
     with pytest.raises(rr.H6FailedError, match="fetch times"):
         rr.read_raw(tmp_path, "MMM")
+
+
+# ------------------------------------------------------------------ H6b (every stock-day, top 3)
+
+from semiedge.research import run_h6b as rb  # noqa: E402
+
+
+def test_every_stock_day_mode_is_causal_and_eligible_only() -> None:
+    frames = _planted()
+    bars = _bars(frames)
+    ev = h6.events(bars, SESSIONS, with_outcomes=False, every_stock_day=True)
+    s = h6.scale(bars["MMM"].close)
+    days = set(ev.loc[ev["symbol"] == "MMM", "day"])
+    expected = {d for d in range(1, len(SESSIONS)) if np.isfinite(s[d]) and np.isfinite(s[d - 1])}
+    assert days == expected
+    cut = 250
+    rng = np.random.default_rng(7)
+    poisoned = {}
+    for sym, f in frames.items():
+        g = f.copy()
+        g.iloc[cut + 1 :, :4] *= rng.uniform(0.7, 1.3, (len(g) - cut - 1, 1))
+        poisoned[sym] = g
+    again = h6.events(_bars(poisoned), SESSIONS, with_outcomes=False, every_stock_day=True)
+    cols = ["symbol", "day", *h6.FEATURES]
+
+    def upto(e: pd.DataFrame) -> pd.DataFrame:
+        return e.loc[e["day"] <= cut, cols].sort_values(["symbol", "day"]).reset_index(drop=True)
+
+    pd.testing.assert_frame_equal(upto(again), upto(ev))
+
+
+def test_select_top_ties_and_short_days() -> None:
+    d1, d2 = date(2023, 1, 3), date(2023, 1, 4)
+    view = pd.DataFrame({"session": [d1] * 5 + [d2] * 2,
+                         "symbol": ["E", "D", "C", "B", "A", "X", "Y"]})  # fmt: skip
+    sc = np.array([0.9, 0.5, 0.5, 0.5, 0.1, 0.2, 0.3])
+    mask = rb.select_top(view, sc)
+    chosen = set(view.loc[mask, "symbol"])
+    assert chosen == {"E", "B", "C", "X", "Y"}  # 0.9 then the 0.5 tie by symbol: B, C; day 2 has 2
+
+
+def test_development_gate() -> None:
+    view = pd.DataFrame({"status": ["ok"] * 6, "R": [0.5, 0.4, -0.2, -0.3, -0.1, 0.0]})
+    assert rb.development_gate(view, np.array([1, 1, 0, 0, 0, 0], dtype=bool))
+    assert not rb.development_gate(view, np.array([0, 0, 1, 1, 0, 0], dtype=bool))
+    low = view.assign(R=[0.01, 0.01, 0.5, 0.5, 0.5, 0.5])
+    assert not rb.development_gate(low, np.array([1, 1, 0, 0, 0, 0], dtype=bool))  # below all
+
+
+GOOD_B = {"model_sha256": "b" * 64}
+
+
+@pytest.mark.parametrize(
+    "holds",
+    [
+        {"1": GOOD_B},
+        {"1": GOOD_B, "3": GOOD_B, "5": {**GOOD_B, "threshold": 0.5}},
+        {"1": {"failed": "a"}, "3": {"failed": "b"}, "5": {"failed": "c"}},
+    ],
+)
+def test_h6b_malformed_freeze_holds(holds: dict[str, object]) -> None:
+    with pytest.raises(rb.H6bFailedError):
+        rb.check_holds(holds)
+
+
+def test_h6b_freeze_reconciles_every_hold() -> None:
+    dev = {"holds": {"1": GOOD_B, "3": {"failed": "gate"}, "5": GOOD_B}}
+    rb.check_holds({"1": GOOD_B, "3": {"failed": "gate"}, "5": GOOD_B}, dev)
+    with pytest.raises(rb.H6bFailedError, match="hold 5"):
+        rb.check_holds({"1": GOOD_B, "3": {"failed": "gate"}, "5": {"failed": "x"}}, dev)
+
+
+def test_x_gates_values() -> None:
+    sessions = CAL.sessions_in_range(date(2023, 1, 3), date(2024, 6, 28))
+    n = len(sessions) * 3
+    view = pd.DataFrame({"session": [sessions[i // 3] for i in range(n)], "R": 0.3,
+                         "R_stress": 0.2, "status": "ok"})  # fmt: skip
+    sel = np.zeros(n, dtype=bool)
+    sel[::3] = True
+    view.loc[~sel, "R"] = 0.0
+    out = rb.x_gates(view, sel, sessions)
+    assert out["gates"]["passes"] is True
+    assert out["X3_baseline_mean_R"] == pytest.approx(0.1)
+    assert rb.x_gates(view, np.zeros(n, dtype=bool), sessions)["gates"]["X1"] is False
+
+
+def test_h6b_engine_identity() -> None:
+    assert "src/semiedge/research/run_h6b.py" in rb.ENGINE_PATHS
+    assert "src/semiedge/research/h6.py" in rb.ENGINE_PATHS
+
+
+def test_every_stock_day_prefix_run_matches_full_run() -> None:
+    """F-804: a run cut at session k gives the same eligible rows and features up to k."""
+    frames = _planted()
+    full = h6.events(_bars(frames), SESSIONS, with_outcomes=False, every_stock_day=True)
+    k = 300
+    part = h6.events({s: h6.clean(f.iloc[:k], SESSIONS[:k])[0] for s, f in frames.items()},
+                     SESSIONS[:k], with_outcomes=False, every_stock_day=True)  # fmt: skip
+    cols = ["symbol", "day", *h6.FEATURES]
+    exp = full[full["day"] < k][cols].sort_values(["symbol", "day"]).reset_index(drop=True)
+    pd.testing.assert_frame_equal(
+        part[cols].sort_values(["symbol", "day"]).reset_index(drop=True), exp
+    )
+
+
+def test_outcomes_only_for_requested_holds() -> None:
+    """F-802: failed holds never reach outcome evaluation."""
+    bars = _bars(_planted())
+    bare = h6.events(bars, SESSIONS, with_outcomes=False)
+    out = h6.attach_outcomes(bars, bare, holds=(3,))
+    assert "status_3" in out.columns
+    assert "status_1" not in out.columns
+    assert "status_5" not in out.columns
+
+
+def test_h6b_test_rebuilds_from_d_only_first(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """F-804: after the freeze checks, the first bars read are D-only (until 2022-12-30)."""
+    import hashlib
+    import json
+
+    dev_dir = tmp_path / "dev"
+    dev_dir.mkdir()
+    holds = {"1": {"failed": "gate"}, "3": GOOD_B, "5": {"failed": "gate"}}
+    (dev_dir / "h6b_develop.json").write_text(json.dumps({"holds": holds}), encoding="utf-8")
+    dev_sha = hashlib.sha256((dev_dir / "h6b_develop.json").read_bytes()).hexdigest()
+    fr = {"holds": holds, "develop_report_sha256": dev_sha, "data_sha256": {"x": "y"}}
+    monkeypatch.setattr(rb, "check_freeze", lambda: fr)
+    monkeypatch.setattr(rb, "check_inputs", lambda d: None)
+    monkeypatch.setattr(rb, "data_hashes", lambda d: {"x": "y"})
+    calls: list[object] = []
+
+    class StopError(Exception):
+        pass
+
+    def fake_load(data_dir: Path, sessions: list[date], *, until: date | None = None) -> None:
+        calls.append(until)
+        raise StopError
+
+    monkeypatch.setattr(rb, "load", fake_load)
+    with pytest.raises(StopError):
+        rb.test(tmp_path, dev_dir, {})
+    assert calls == [rb.D_END]
+
+
+def test_freeze_needs_the_developing_engine(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """F-801: a development report from another engine commit cannot be frozen."""
+    import json
+    import subprocess
+
+    dev_dir = tmp_path / "dev"
+    dev_dir.mkdir()
+    import hashlib
+
+    (dev_dir / "h6b_model_h3.pkl").write_bytes(b"model")
+    sha = hashlib.sha256(b"model").hexdigest()
+    (dev_dir / "h6b_develop.json").write_text(json.dumps({
+        "engine_commit": "0" * 40, "data_sha256": {},
+        "holds": {"1": {"failed": "a"}, "3": {"model_sha256": sha}, "5": {"failed": "c"}},
+    }), encoding="utf-8")  # fmt: skip
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args, 0, stdout="" if args[0] == "status" else "f" * 40)
+
+    monkeypatch.setattr(rb, "_git", git)
+    with pytest.raises(rb.H6bFailedError, match="different engine commit"):
+        rb.freeze(dev_dir)
