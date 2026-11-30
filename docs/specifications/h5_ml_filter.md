@@ -8,123 +8,215 @@ both versions.
 ## Why this test exists
 
 On 2026-11-30 the owner asked for "a very refined signal finder for semiconductor / tech stocks"
-that does deep research and backtests, uses a neural network or similar model, and then watches
-live data for similar signals and filters them into trades. Thirteen hypotheses have failed so
-far (`docs/research/STRATEGY_REGISTRY.md`), each a single hand-written rule. H5 tests the other
-design: a simple trigger that fires often, and a trained model that decides which of its events
-to take. In the literature this is meta-labeling (Lopez de Prado): the model does not pick the
-direction, it only filters the trigger's events.
+that does deep research and backtests, uses a neural network or similar model, then watches live
+data for similar signals and filters them into trades. The registry
+(`docs/research/STRATEGY_REGISTRY.md`) records thirteen failed or retired hypotheses: hand-written
+rules, some with several variants, the H1 lead-lag regression family, and the cross-asset
+`xtrend_v1`. H5 tests a different design: a simple trigger that fires often, and a trained model
+that decides which of its events to take. In the literature this is meta-labeling (Lopez de
+Prado): the model does not choose the direction; it filters the trigger's events.
 
-The question H5 answers: on data no test has read, do the events the model accepts make money
-after costs, and more than the trigger's events taken without the model?
+The question: on intraday data that no test has read, do the events the model accepts make money
+after costs, and more than all of the trigger's events taken without the model?
 
 ## Disclosure
 
-- Block D (2019-01-02..2022-12-30) 1-minute bars of the 16 stocks, SMH, SOXX, QQQ and SPY are
-  cached and were read by the H1 lead-lag study (descriptive cross-correlations and 1,632
-  regressions, `docs/research/LEAD_LAG_RESEARCH_RESULTS.md`). H1 found no tradeable lead-lag. H5
-  trains on D; that is its development block.
-- Block V (2023-01-03..2024-11-12) 1-minute bars have **not been fetched**. H5 uses V once, as its
-  test. After that, V is spent for H3 and H4, which then can be confirmed only on forward data.
-- 5-minute and daily bars of 2016-2026 were read by earlier strategies, including an
-  opening-range breakout (`orb_inplay_v1`), dip buying and closing momentum. H5's trigger is
-  not one of them.
+- **D, 2019-01-02..2022-12-30.** 1-minute bars of the 16 stocks, SMH, SOXX, QQQ and SPY are cached
+  and were read by H1: descriptive cross-correlations (Stage A) and a registered family of 1,632
+  regressions, of which 399 could be fitted in the decision version (Stage B,
+  `docs/research/LEAD_LAG_RESEARCH_RESULTS.md`). H5 develops on D.
+- **V, 2023-01-03..2024-11-12.** No intraday bar of V has been fetched or read by this project:
+  the 5-minute cache starts 2024-11-13. V's daily bars were read by earlier daily strategies, so
+  V's broad daily outcomes are known. H5 uses V's 1-minute bars once, as its test. After that, V
+  is spent: H3 and H4, which have no committed spec, can then be confirmed only on forward data.
+- **E, 2024-11-13..2026-11-13.** 5-minute bars were read by `intraday_v1`, `intraday_dip_v1`,
+  `orb_inplay_v1`, `closing_momentum_v2` and others. H5 does not use E.
+- H5 is a new hypothesis with its own test family. It is not a change to H1: it uses no lead-lag
+  relation, factor regression or H1 selection, so the lead-lag plan's rule against widening H1
+  after its null result does not apply.
+- The universe is today's 16 stocks, so every result is survivorship-biased.
 - One trigger, one feature set, one model with fixed settings, one threshold chosen on D by the
-  rule below. Every other variant would be a new spec.
+  rule below. Every other variant is a new spec.
 
-## Data
+## Clock, bars and scales
 
-- Alpaca SIP 1-minute bars, split-adjusted, regular session, the 16 stocks of
-  `config/universe.yaml` plus SMH, SOXX, QQQ and SPY; the same fetch, manifest and validation as
-  the H1 plan (placeholder rule, coverage counts, no forward fill, halt detection). V is fetched
-  with the same command and validated the same way before the model is applied.
-- 5-minute bars are built from complete 1-minute bars only: a 5-minute bar exists when all five
-  of its minutes exist; otherwise it is missing.
-- A stock-day is used only if at least 95% of its 1-minute bars exist (the H1 v2 rule).
+- All times are America/New_York. The XNYS calendar (`TradingCalendar`, early closes included)
+  defines sessions; `open` and `close` are each session's open and close times.
+- Data: Alpaca SIP 1-minute bars, split-adjusted, regular session, with the H1 plan's fetch,
+  manifest and validation (placeholder rule, duplicate and range checks, no forward fill, halt
+  report). A 1-minute bar stamped `t` covers `[t, t + 1 min)` and is known at `t + 1 min`.
+- **5-minute bins** are aligned to the session open: bin `k` covers `[open + 5k, open + 5k + 5)`.
+  A bin is complete when all five of its 1-minute bars exist. Its open is the first minute's
+  open, its close `c_k` the last minute's close, its high and low the extremes of the minutes,
+  its volume `v_k` the sum. Bin `k` is known at `open + 5(k + 1)`, its end time.
+- **Bin return** `r_k = ln(c_k / c_{k-1})` for `k >= 1` when bins `k - 1` and `k` are complete; it
+  never crosses a session boundary.
+- **sigma** for a symbol (or for the sector factor below) on session `d`: the sample standard
+  deviation (ddof 1) of all valid bin returns of that symbol in the 20 calendar sessions before
+  `d`, pooled. It exists only if at least 1,000 such returns exist and the value is finite and
+  above 0. It is fixed for the whole of session `d`.
+- **Session close price** `C_d` is the close of the last complete 1-minute bar of session `d`; a
+  session whose last scheduled minute is missing has no `C_d`.
+- **Daily scale** `s_d`: the sample standard deviation (ddof 1) of `ln(C_j / C_{j-1})` over the 20
+  pairs of consecutive sessions ending at `d - 1` (sessions `d - 21` to `d - 1`); it exists only if
+  all 21 closes exist and it is finite and above 0.
+- **Warm-up:** the history above is read from the contiguous cache, so sessions at the start of D
+  have no sigma until 20 sessions exist; the first sessions of V use the last D sessions as their
+  history, and later V sessions use earlier V sessions. History is causal, never refit.
 
-## Trigger (the primary signal, long only)
+## Trigger (long only, causal)
 
-At the close of each 5-minute bar from 09:45 to 15:00 (bar ends), for each of the 16 stocks:
+For each stock and each bin `k` whose end time is from 09:45 to 15:00 inclusive (`k >= 2`):
 
-- `sigma` = standard deviation of the stock's 5-minute log returns over the prior 20 complete
-  sessions (strictly earlier days, at least 15 such sessions, else no event).
-- Event when the bar's log return is at least `2 * sigma`, the bar's close is above the session
-  VWAP (from 1-minute bars up to that bar), and no event in that stock in the previous 30
-  minutes.
+- the stock's sigma exists for the session, bins `k - 1` and `k` are complete, and
+  `r_k >= 2 * sigma`;
+- `c_k > VWAP_k`, where `VWAP_k` = sum over the session's existing minutes up to the end of bin
+  `k` of `((high + low + close) / 3) * volume`, divided by the sum of their volumes (no VWAP if the
+  volume sum is 0);
+- no trigger in the same stock in bins `k - 5` to `k - 1`.
 
-## Trade and label (fixed, also used to score the test)
+A trigger is decided at the bin's end from data known then. Later missing bars never remove it
+(F-511): they can only make its outcome unscorable, which is counted.
 
-- Entry: the open of the first 1-minute bar after the 5-minute bar ends (one minute of delay is
-  not added; the bar after the signal is the fill).
-- Risk unit `u = sigma * sqrt(6)` (a 30-minute move) in log-return terms. Stop at entry `* exp(-u)`,
-  target at entry `* exp(1.5 u)`, time exit after 60 minutes or at the 15:55 bar, whichever is
-  first. Stop and target are checked on 1-minute highs and lows from the entry minute on; if both
-  are touched in the same minute, the stop counts. A missing minute ends the trade at the last
-  complete minute's close.
-- Costs: 10 bps per side (half-spread plus slippage) at the decision cost; 20 bps per side as
-  stress. Net return per trade in units of `u` is its R.
-- Label for training: 1 if net R at the decision cost is above 0, else 0.
+## Trade, outcome and R
 
-## Features (computed at the bar end, from data up to that bar only)
+- **Entry minute:** the 1-minute bar starting at the trigger bin's end time. If that bar is
+  missing, the event is **unfillable** (no later minute is used).
+- Entry reference `P = open` of the entry minute; per-side cost `c` (10 bps decision, 20 bps
+  stress); risk unit `u = sigma * sqrt(6)`; stop `S = P * exp(-u)`; target `T = P * exp(1.5 * u)`.
+- **Last minute:** the earlier of the minute starting at entry + 59 min (a 60-minute hold) and the
+  minute ending at `close - 5 min` (15:55 on a normal day, earlier on an early close).
+- **Path, minute by minute from the entry minute to the last minute:** if any minute in that range
+  is missing, the event is **unscorable**. Otherwise, at each minute, in this order: after the
+  entry minute, an open at or below `S` exits at that open, and an open at or above `T` exits at
+  that open; then a low at or below `S` exits at `S`; then a high at or above `T` exits at `T`
+  (stop before target in the same minute). With no exit, the trade exits at the last minute's
+  close. A barrier in the last minute takes precedence over the time exit.
+- **R** `= (ln(X / P) - 2c) / u`, where `X` is the exit price (a fill-adjusted log return in
+  units of `u`). Costs do not move the barriers.
+- Label `y = 1` if R at the decision cost is above 0, else 0.
+- **Overlaps:** every trigger event is scored on its own, including events whose holding periods
+  overlap in the same stock; an earlier event or acceptance never affects a later event. The same
+  holds for the unfiltered baseline.
+- Unfillable and unscorable events are left out of training and of every mean, and counted by
+  reason.
 
-1-3. The stock's log return over the last 5, 15 and 60 minutes, each divided by `sigma`.
-4. Distance of the close from session VWAP, in `sigma`.
-5. Distance of the close from the session high and 6. from the session low so far, in `sigma`.
-7. Gap: today's open over yesterday's close, log, in units of the stock's 20-day daily return
-   standard deviation.
-8. Relative volume of the bar: its volume over the median volume of the same bar time in the
-   prior 20 sessions.
-9. Cumulative volume today over the median cumulative volume to the same time in the prior 20
-   sessions.
-10. Minutes since the open.
-11-12. SMH log return over the last 5 and 30 minutes, in SMH's own `sigma`.
-13. QQQ log return over the last 30 minutes, in QQQ's `sigma`.
-14-15. Equal-weight return of the other 15 stocks over the last 5 and 30 minutes, in units of
-   that average's `sigma`.
-16. The stock's previous session return, in its daily standard deviation.
-17. Number of earlier events in the same stock today.
-18. Number of the 16 stocks with an event in the same bar.
+## Features (each computed at the trigger bin's end; NaN when its inputs do not exist)
 
-## Model and threshold (development on D)
+With `sigma` the stock's sigma and `ln` natural log:
 
-- Model: scikit-learn `HistGradientBoostingClassifier` with fixed settings: `learning_rate=0.05`,
-  `max_iter=200`, `max_leaf_nodes=15`, `min_samples_leaf=200`, `l2_regularization=1.0`,
-  `early_stopping=False`, `random_state=20261130`. No hyperparameter search.
-- Walk-forward on D: train on 2019 and predict 2020; train on 2019-2020 and predict 2021; train
-  on 2019-2021 and predict 2022. The out-of-fold predictions for 2020-2022 choose the threshold:
-  from {0.50, 0.55, 0.60, 0.65}, the one with the highest mean net R among accepted events with at
-  least 300 accepted events; ties go to the lower threshold. If no threshold has 300 accepted
-  events with mean net R above 0, H5 stops here as FAILED in development and V is not fetched.
-- The final model is trained on all of D with the chosen threshold, saved, and its file SHA-256,
-  the threshold and the out-of-fold report are committed before V's bars are fetched.
+1. `ln(c_k / c_{k-1}) / sigma` (bins `k-1`, `k` complete).
+2. `ln(c_k / c_{k-3}) / sigma` (bins `k-3`..`k` complete; NaN when `k < 3`).
+3. `ln(c_k / c_{k-12}) / sigma` (bins `k-12`..`k` complete; NaN when `k < 12`).
+4. `ln(c_k / VWAP_k) / sigma`.
+5. `ln(c_k / H) / sigma`, `H` the highest 1-minute high of the session up to the end of bin `k`.
+6. `ln(c_k / L) / sigma`, `L` the lowest 1-minute low likewise.
+7. `ln(O_d / C_{d-1}) / s_d`, `O_d` the open of the session's first minute.
+8. `v_k / m`, `m` the median of `v_k` (same bin index) over the sessions among the 20 before `d`
+   in which that bin is complete; NaN if fewer than 10 such sessions or `m = 0`.
+9. `V_k / M`, `V_k` the sum of all existing minute volumes of the session up to the end of bin
+   `k`, `M` the median of the same quantity over the sessions among the 20 before `d` in which
+   bins `0`..`k` are all complete; NaN if fewer than 10 or `M = 0`.
+10. `5 * (k + 1)`, minutes from the open to the bin's end.
+11. SMH `ln(c_k / c_{k-1})` over SMH's sigma (SMH bins complete).
+12. SMH `ln(c_k / c_{k-6})` over SMH's sigma (NaN when `k < 6`).
+13. QQQ `ln(c_k / c_{k-6})` over QQQ's sigma.
+14. Sector factor over 1 bin: the arithmetic mean of `ln(c_k / c_{k-1})` across the other 15
+   stocks with both bins complete, if at least 12 of them qualify, divided by the factor's sigma.
+   The factor's bin return series (for its sigma) is the same mean with the same 12-of-15 rule.
+15. The same over 6 bins (`ln(c_k / c_{k-6})`), divided by the factor's sigma (NaN when `k < 6`).
+16. `ln(C_{d-1} / C_{d-2}) / s_d`.
+17. Number of triggers in the same stock earlier in the session.
+18. Number of the 16 stocks with a trigger in bin `k` (triggers are found for all stocks first).
 
-## Test on V (once)
+Features enter the model as float64 in the order 1 to 18. NaN is passed through (the model handles
+missing values natively); there is no imputation, scaling or other preprocessing.
 
-The frozen model scores every trigger event in V; events with a score at or above the threshold
-are taken. Gates, all required:
+## Model
+
+- scikit-learn `HistGradientBoostingClassifier`, version pinned in `uv.lock` by the engine PR
+  (an optional `research` dependency group), with every argument given explicitly:
+  `loss="log_loss"`, `learning_rate=0.05`, `max_iter=200`, `max_leaf_nodes=15`, `max_depth=None`,
+  `min_samples_leaf=200`, `l2_regularization=1.0`, `max_features=1.0`, `max_bins=255`,
+  `categorical_features=None`, `monotonic_cst=None`, `interaction_cst=None`, `warm_start=False`,
+  `early_stopping=False`, `class_weight=None`, `random_state=20261130`. No sample weights.
+- The score of an event is `predict_proba(X)[:, 1]` (probability of `y = 1`).
+- A training set with one class only, or fewer than 1,000 labeled events, ends H5 as FAILED in
+  development.
+
+## Development on D
+
+1. Engine first: an independent review of the engine and runner, with a future-poisoning test
+   (changing any bar after a trigger's bin end changes neither the trigger nor its features) and a
+   prefix test (a run cut at session `d` gives the same triggers and features up to `d`), before
+   any D statistic is computed.
+2. Walk-forward: train on 2019 (after warm-up) and predict 2020; train on 2019-2020 and predict
+   2021; train on 2019-2021 and predict 2022. Labels of training events are known before the
+   prediction year starts (60-minute holds end the same day).
+3. Threshold: from {0.50, 0.55, 0.60, 0.65}, using the pooled out-of-fold predictions for
+   2020-2022, the one with the highest pooled mean R at the decision cost among accepted scorable
+   events, among thresholds with at least 300 such events; ties go to the lower threshold. If no
+   threshold has 300 accepted scorable events with a mean R above 0, H5 is FAILED in development
+   and V is not fetched.
+4. The development report gives, for every fold and every threshold candidate: events, accepted,
+   unfillable and unscorable counts, mean R at both costs, and the fold AUC.
+
+## Freeze before V
+
+One commit, before V's bars are fetched, records: the engine commit and its review, `uv.lock`, the
+feature schema above, the D data manifest hashes, the final model trained on all scorable D events
+from 2019-2022 (after warm-up) with its file SHA-256, the chosen threshold, and the development
+report. V is then fetched, validated and scored once with that model. Nothing is retrained in V.
+
+## Test on V (once; all gates required)
+
+Accepted events are scorable V trigger events with score at or above the threshold. All means are
+event-weighted pooled means of R.
 
 - **V1:** at least 100 accepted events.
-- **V2:** mean net R of accepted events above 0, with the 90% lower bound of a day-block
-  bootstrap (whole V sessions resampled, 10,000 draws, seed 20261130) above 0.
-- **V3:** mean net R of accepted events above the mean net R of all trigger events in V (the
-  model must add something over the trigger alone).
-- **V4:** mean net R of accepted events above 0 at the stress cost.
-- **V5:** mean net R of accepted events above 0 after removing the five V sessions with the
-  largest accepted-event profit.
+- **V2:** mean R at the decision cost above 0, and its one-sided 90% lower bound above 0. The
+  bound: draw `N` sessions with replacement from all `N` V sessions (zero-event sessions included,
+  one common draw for all stocks), compute the pooled mean of the drawn sessions' accepted events
+  (a session drawn twice counts twice; a draw with no event scores 0), 10,000 draws with
+  `numpy.random.default_rng(20261130)`, and take the 10th percentile (`numpy.percentile`, linear
+  interpolation).
+- **V3:** mean R of accepted events above the mean R of all scorable V trigger events.
+- **V4:** mean R of accepted events at the stress cost above 0.
+- **V5:** sum R of accepted events per session; remove the five sessions with the largest sums
+  (ties: earlier date first); the pooled mean of the remaining accepted events is above 0 (fails
+  if none remain).
+- **V6:** of all V trigger events, at most 5% are unfillable or unscorable (so missing data cannot
+  quietly remove a large share of outcomes).
 
-Reported whatever the outcome: event and accepted counts, mean and median R, win rate, results by
-year, by hour and by stock, the same for all trigger events, the AUC of the model on V, and the
-feature importances of the final model (permutation importance on D only).
+## Reporting (whatever the outcome)
+
+Events, accepted, unfillable and unscorable counts with reasons; every gate value and the
+bootstrap bound; at both costs: mean and median R and win rate (share of events with R above 0),
+for accepted events and for all scorable trigger events, overall, by calendar year, by stock and
+by the hour (ET) in which the trigger bin ends; the AUC of the model on all scorable V trigger
+events (reported as undefined if one class); permutation importance of each feature for the 2022
+fold model on the 2022 out-of-fold events (`sklearn.inspection.permutation_importance`,
+`scoring="roc_auc"`, `n_repeats=10`, `random_state=20261130`), descriptive only; the commands and
+the SHA-256 of every input manifest, the model and every report.
 
 ## If it passes
 
-A pass is still not a strategy. Next, in order, each its own PR: a strategy spec (sizing under
-the unchanged `5k` profile, the 15:55 flatten, at most one position per stock), a frozen forward
-SIM ledger of 120 sessions that scores live bars with the frozen model through the SIM loop, with
-the pass rule fixed before it starts, and paper orders only after that ledger passes and the
-owner decides.
+A pass is not yet a strategy. Next, each in its own PR: a strategy spec (sizing under the unchanged
+`5k` profile, the flatten at `close - 5 min`, at most one position per stock at a time), a frozen
+forward SIM ledger of 120 sessions that scores live bars with the frozen model through the SIM
+loop, with its pass rule fixed before it starts, and paper orders only after that ledger passes and
+the owner decides. Live trading stays prohibited.
 
 ## If it fails
 
-Recorded as FAILED with every number above. The trigger, features, model settings and threshold
-grid are not changed to rescue it.
+Recorded as FAILED in the registry with every number above. The trigger, features, model settings
+and threshold grid are not changed to rescue it.
+
+## Change log
+
+- 2026-11-30, before any data or statistic, after the pre-data review (Codex FAIL at `98c98b5`,
+  F-511..F-530): causal triggers with retrospective scorability (F-511); exact bins, returns,
+  sigma, VWAP and feature equations and history rules (F-512..F-518, F-525); entry, barrier, exit
+  and R equations, overlap and missing-minute rules (F-519..F-523); fully specified model
+  (F-524); freeze list and engine review before D (F-526); bootstrap and V5 definitions
+  (F-527, F-528); disclosure and reporting (F-529, F-530).
