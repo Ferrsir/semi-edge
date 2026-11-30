@@ -241,3 +241,32 @@ def test_malformed_freeze_is_refused(
     ])  # fmt: skip
     rh.main()
     assert "malformed" in json.loads((out / "h5_test.json").read_text(encoding="utf-8"))["verdict"]
+
+
+def test_feature_with_no_value_in_training_is_left_out() -> None:
+    """Spec change log: an all-NaN training column is passed as 0, so no split can use it."""
+    ev = _events(3000, np.random.default_rng(8))
+    ev["f14"] = np.nan
+    m = rh.fit(ev)
+    assert m.h5_empty_features_ == ["f14"]
+    nodes = [pred[0].nodes for pred in m._predictors]
+    assert not any((n["feature_idx"][n["is_leaf"] == 0] == 13).any() for n in nodes)
+    later = ev.copy()
+    later["f14"] = 5.0  # prediction inputs are unchanged and carry no weight
+    np.testing.assert_allclose(rh.score(m, later), rh.score(m, ev))
+
+
+def test_a_defect_is_recorded_as_error_not_as_a_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def broken(*args: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(rh, "develop", broken)
+    out = tmp_path / "out"
+    monkeypatch.setattr("sys.argv", ["run_h5", "develop", "--data-dir", str(tmp_path),
+                                     "--output", str(out)])  # fmt: skip
+    with pytest.raises(RuntimeError, match="boom"):
+        rh.main()
+    verdict = json.loads((out / "h5_develop.json").read_text(encoding="utf-8"))["verdict"]
+    assert verdict.startswith("ERROR (not a result): RuntimeError")

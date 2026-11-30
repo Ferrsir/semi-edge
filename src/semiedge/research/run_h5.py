@@ -137,8 +137,15 @@ def fit(train: pd.DataFrame) -> Any:
         raise H5FailedError(
             f"training set has {len(ok)} labeled events and {ok['y'].nunique()} class(es)"
         )
+    x = ok[list(h5.FEATURES)].to_numpy(dtype="float64", copy=True)
+    empty = ~np.isfinite(x).any(axis=0)
+    # Spec change log 2026-11-30 (after feature coverage, before any outcome statistic): a
+    # feature with no finite value in a training set is passed as the constant 0 for that fit.
+    # A constant offers no split, so this equals leaving it out; prediction inputs are unchanged.
+    x[:, empty] = 0.0
     m = model()
-    m.fit(ok[list(h5.FEATURES)].to_numpy(dtype="float64"), ok["y"].to_numpy())
+    m.fit(x, ok["y"].to_numpy())
+    m.h5_empty_features_ = [f for f, e in zip(h5.FEATURES, empty, strict=True) if e]
     return m
 
 
@@ -293,6 +300,7 @@ def develop(data_dir: Path, out: Path, report: dict[str, Any]) -> None:
         sc = score(m, test)
         report["folds"].append({
             "train": list(train_years), "test": test_year, "auc": auc(test, sc),
+            "empty_features_in_training": m.h5_empty_features_,
             "status_counts": counts(test),
             "by_threshold": {f"{t:.2f}": summary(test, sc, t) for t in THRESHOLDS},
         })  # fmt: skip
@@ -313,7 +321,9 @@ def develop(data_dir: Path, out: Path, report: dict[str, Any]) -> None:
             "FAILED in development: no threshold has 300 accepted events with mean R > 0"
         )
         return
-    blob = pickle.dumps(fit(ev))
+    final = fit(ev)
+    report["final_empty_features"] = final.h5_empty_features_
+    blob = pickle.dumps(final)
     (out / "h5_model.pkl").write_bytes(blob)
     report["threshold"] = best
     report["model_sha256"] = hashlib.sha256(blob).hexdigest()
@@ -504,8 +514,13 @@ def main() -> None:
             test_v(args.data_dir, args.v_data_dir, args.develop, report)
     except H5FailedError as exc:
         report["verdict"] = f"FAILED: {exc}"
-    except (OSError, ValueError, KeyError, TypeError) as exc:  # bad inputs (F-571, F-572)
+    except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:  # bad inputs (F-571/2)
         report["verdict"] = f"FAILED (input error): {type(exc).__name__}: {exc}"
+    except Exception as exc:
+        # Anything else is a defect, not a result: record it and stop.
+        report["verdict"] = f"ERROR (not a result): {type(exc).__name__}: {exc}"
+        _write(args.output / name, report)
+        raise
     digest = _write(args.output / name, report)
     brief = {k: v for k, v in report.items() if k in ("verdict", "threshold", "gates")}
     sys.stdout.write(json.dumps({**brief, "report_sha256": digest}, default=str) + "\n")

@@ -235,3 +235,15 @@ and threshold grid are not changed to rescue it.
   multi-bin window requires all its bins, including the ETF and sector features (F-532);
   selected events defined before scorability, and V6 covers them (F-533); V3 and V5 at the
   decision cost (F-534).
+- 2026-11-30, **after the first development run stopped on a defect and before any outcome
+  statistic was computed or read**: the first fold could not be fitted because features 14 and 15
+  (the sector factor) have no finite value in any 2019 event. Their frozen definition needs 12 of
+  the other 15 stocks to have complete bins, which thinly traded names (and VRT, listed in 2020)
+  rarely give. What was looked at: the share of missing values per feature and year (2019: 100%
+  for both; 2020: 90% and 95%; 2021: 100%; 2022: 88% and 94%), and event counts per year. No R,
+  label or win rate was computed. Amendment: a feature with no finite value in a training set is
+  passed as the constant 0 for that fit. A constant gives the model nothing to split on, so this
+  is the same as leaving the feature out of that fit; inputs at prediction are unchanged, and the
+  development report lists the features this applied to in each fit. Features 14 and 15 keep
+  their frozen definition. Results are reported under this version only, because the original
+  version cannot run.
