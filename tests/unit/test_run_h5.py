@@ -137,7 +137,8 @@ def test_freeze_mismatch_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     frozen = tmp_path / "h5-freeze.json"
     frozen.write_text(json.dumps({
         "spec_sha256": "0" * 64, "uv_lock_sha256": "0" * 64, "features": list(h5.FEATURES),
-        "d_validation_report_sha256": "0" * 64, "threshold": 0.55,
+        "d_validation_report_sha256": "0" * 64, "threshold": 0.55, "engine_commit": "0" * 40,
+        "develop_report_sha256": "0" * 64, "model_sha256": "0" * 64,
     }), encoding="utf-8")  # fmt: skip
     monkeypatch.setattr(rh, "FREEZE", frozen)
     monkeypatch.setattr(rh, "committed", lambda path: None)
@@ -167,6 +168,7 @@ def _matching_freeze(tmp_path: Path, engine_commit: str) -> Path:
         "spec_sha256": rh._sha(rh.SPEC), "uv_lock_sha256": rh._sha(rh.LOCK),
         "features": list(h5.FEATURES), "d_validation_report_sha256": rh._sha(rh.D_VALIDATION),
         "threshold": 0.55, "engine_commit": engine_commit,
+        "develop_report_sha256": "0" * 64, "model_sha256": "0" * 64,
     }), encoding="utf-8")  # fmt: skip
     return frozen
 
@@ -217,3 +219,25 @@ def test_input_errors_still_write_a_failure_report(
     rh.main()
     report = json.loads((out / "h5_test.json").read_text(encoding="utf-8"))
     assert report["verdict"].startswith("FAILED (input error): FileNotFoundError")
+
+
+@pytest.mark.parametrize("bad", [{"threshold": None}, {"features": "f1"}, [], {"model_sha256": 1}])
+def test_malformed_freeze_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bad: object
+) -> None:
+    """F-572: a malformed freeze record fails cleanly, and the run still writes its report."""
+    good = json.loads(_matching_freeze(tmp_path, "0" * 40).read_text(encoding="utf-8"))
+    record = {**good, **bad} if isinstance(bad, dict) else bad
+    frozen = tmp_path / "bad.json"
+    frozen.write_text(json.dumps(record), encoding="utf-8")
+    monkeypatch.setattr(rh, "FREEZE", frozen)
+    monkeypatch.setattr(rh, "committed", lambda path: None)
+    with pytest.raises(rh.H5FailedError, match="malformed"):
+        rh.check_freeze()
+    out = tmp_path / "out"
+    monkeypatch.setattr("sys.argv", [
+        "run_h5", "test", "--data-dir", str(tmp_path), "--v-data-dir", str(tmp_path),
+        "--develop", str(tmp_path), "--output", str(out),
+    ])  # fmt: skip
+    rh.main()
+    assert "malformed" in json.loads((out / "h5_test.json").read_text(encoding="utf-8"))["verdict"]

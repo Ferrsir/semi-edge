@@ -347,7 +347,12 @@ def freeze(develop_dir: Path) -> dict[str, Any]:
 def check_freeze() -> dict[str, Any]:
     """F-561: the committed freeze must match the files in use, before V is opened."""
     committed(FREEZE)
-    fr: dict[str, Any] = json.loads(FREEZE.read_text(encoding="utf-8"))
+    fr = json.loads(FREEZE.read_text(encoding="utf-8"))
+    schema = {"spec_sha256": str, "uv_lock_sha256": str, "features": list, "engine_commit": str,
+              "d_validation_report_sha256": str, "develop_report_sha256": str,
+              "model_sha256": str, "threshold": float}  # fmt: skip
+    if not isinstance(fr, dict) or any(not isinstance(fr.get(k), t) for k, t in schema.items()):
+        raise H5FailedError("freeze record is malformed (F-572)")
     checks = {
         "spec": _sha(SPEC) == fr["spec_sha256"],
         "uv.lock": _sha(LOCK) == fr["uv_lock_sha256"],
@@ -499,7 +504,7 @@ def main() -> None:
             test_v(args.data_dir, args.v_data_dir, args.develop, report)
     except H5FailedError as exc:
         report["verdict"] = f"FAILED: {exc}"
-    except (OSError, ValueError, KeyError) as exc:  # missing or malformed inputs (F-571)
+    except (OSError, ValueError, KeyError, TypeError) as exc:  # bad inputs (F-571, F-572)
         report["verdict"] = f"FAILED (input error): {type(exc).__name__}: {exc}"
     digest = _write(args.output / name, report)
     brief = {k: v for k, v in report.items() if k in ("verdict", "threshold", "gates")}
