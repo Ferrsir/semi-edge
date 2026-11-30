@@ -77,8 +77,9 @@ before any V session is used, models rebuilt from D only and hash-matched.
 ## Test on V (once; per hold that passed development)
 
 Every V stock-day is scored before any V outcome is computed. Selection as above, per session.
-Incomplete stock-days (exit after 2026-11-27) are left out and counted, as in H6's change log;
-W6 is also reported with them counted as missing.
+Incomplete stock-days (exit after 2026-11-27) are left out and counted, as in H6's change log.
+X6 is also reported under the alternative where incomplete stock-days count as not ok, in both
+X6 numerators and in both denominators (all eligible and selected); the main rule decides.
 
 - **X1:** at least 300 accepted stock-days.
 - **X2:** mean `R_h` of accepted stock-days above 0, and the one-sided lower bound above 0, with
@@ -97,16 +98,11 @@ values, the bound, mean and median R and win rate at both costs for accepted and
 stock and by weekday, V AUC, the realised number of distinct stocks held, and the commands and
 hashes.
 
-## Account view (reported, not a gate)
+## Account view
 
-For a hold that passes (F-762): each accepted V stock-day buys, at the open of `d+1`, a position
-worth `0.25 / h` of the portfolio's value at that open (marked at the opens), pays the decision
-cost on entry and exit, and is sold at the close of `d+h`. Positions are independent, so the same
-stock can be held in several overlapping positions. At entry this gives at most 3 x h x 0.25/h =
-75% gross exposure and at most h x 0.25/h = 25% in any one stock, the `5k` profile's caps; prices
-may drift positions above that between entry and exit, which is reported. Money not invested
-earns nothing. Reported: compound annual return and maximum drawdown (daily closes) on V, next to
-SPY held over the same span.
+Not part of H6b (F-762, F-764, F-765). If a hold passes, a dollar account simulation of it is
+specified in its own pre-registered spec, with sizing, capacity, fills and the SPY comparison
+fixed before it is computed.
 
 ## If it passes / if it fails
 
@@ -120,3 +116,6 @@ with every number above; nothing is changed to rescue it.
 - 2026-11-30, before any data statistic, after the pre-data review (Codex FAIL at `5432e5a`,
   F-761..F-763): incomplete is checked first, as in H6's engine (F-761); the account view's
   allocation is fixed (F-762); H6b is registered as proposed and the disclosure narrowed (F-763).
+- 2026-11-30, before any statistic, after the re-review (Codex FAIL at `d3a1492`, F-764, F-765
+  and the rest of F-761/F-762): the account view is removed from H6b and left to its own spec if
+  a hold passes; the X6 alternative is stated in full.
