@@ -188,6 +188,14 @@ events, by year, by stock and by weekday, V AUC, and the commands and hashes of 
 - 2026-11-30, before any data or statistic, after the re-review (Codex FAIL at `c77e2ce`,
   F-631..F-633): the trigger also needs `s_d` (F-631); one status per event, counted once in W6
   (F-632); SPY's two uses disclosed (F-633).
+- 2026-11-30, after the fetch and before any statistic: Alpaca's SIP daily history for these
+  symbols starts on 2016-01-04, so the 2015 warm-up named under Data does not exist. All 61
+  symbols (U60H and SPY) returned every one of the 2,742 sessions from 2016-01-04 to 2026-11-27;
+  nothing else about the data was looked at. No rule changes: quantities that need more history
+  (the 60-session scale, the 50- and 200-session averages, the 252-session high) are undefined
+  until enough 2016 sessions exist, so triggers start in 2016 once their inputs are defined, and
+  features that need longer windows are NaN until then. The folds, blocks and gates are
+  unchanged.
 
 ## If it passes
 

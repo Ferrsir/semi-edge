@@ -1,0 +1,69 @@
+# H6 universe U60H (docs/specifications/h6_ml_multiday.md), fixed in the spec before any bar
+# was fetched. Used only with --config-dir config/h6 to fetch data. NOT the trading universe.
+
+regime_benchmark: SPY
+comparison_benchmarks: [SPY, QQQ]
+
+members:
+  - {symbol: "MMM", name: "MMM", group: u60h, role: tradable}
+  - {symbol: "EMR", name: "EMR", group: u60h, role: tradable}
+  - {symbol: "ETN", name: "ETN", group: u60h, role: tradable}
+  - {symbol: "ITW", name: "ITW", group: u60h, role: tradable}
+  - {symbol: "PH", name: "PH", group: u60h, role: tradable}
+  - {symbol: "ROK", name: "ROK", group: u60h, role: tradable}
+  - {symbol: "DOV", name: "DOV", group: u60h, role: tradable}
+  - {symbol: "CMI", name: "CMI", group: u60h, role: tradable}
+  - {symbol: "PCAR", name: "PCAR", group: u60h, role: tradable}
+  - {symbol: "NSC", name: "NSC", group: u60h, role: tradable}
+  - {symbol: "CSX", name: "CSX", group: u60h, role: tradable}
+  - {symbol: "UNP", name: "UNP", group: u60h, role: tradable}
+  - {symbol: "WM", name: "WM", group: u60h, role: tradable}
+  - {symbol: "RSG", name: "RSG", group: u60h, role: tradable}
+  - {symbol: "GD", name: "GD", group: u60h, role: tradable}
+  - {symbol: "NOC", name: "NOC", group: u60h, role: tradable}
+  - {symbol: "TRV", name: "TRV", group: u60h, role: tradable}
+  - {symbol: "SHW", name: "SHW", group: u60h, role: tradable}
+  - {symbol: "ECL", name: "ECL", group: u60h, role: tradable}
+  - {symbol: "APD", name: "APD", group: u60h, role: tradable}
+  - {symbol: "NUE", name: "NUE", group: u60h, role: tradable}
+  - {symbol: "FCX", name: "FCX", group: u60h, role: tradable}
+  - {symbol: "NEM", name: "NEM", group: u60h, role: tradable}
+  - {symbol: "VMC", name: "VMC", group: u60h, role: tradable}
+  - {symbol: "MLM", name: "MLM", group: u60h, role: tradable}
+  - {symbol: "CL", name: "CL", group: u60h, role: tradable}
+  - {symbol: "KMB", name: "KMB", group: u60h, role: tradable}
+  - {symbol: "GIS", name: "GIS", group: u60h, role: tradable}
+  - {symbol: "HSY", name: "HSY", group: u60h, role: tradable}
+  - {symbol: "MDLZ", name: "MDLZ", group: u60h, role: tradable}
+  - {symbol: "STZ", name: "STZ", group: u60h, role: tradable}
+  - {symbol: "CLX", name: "CLX", group: u60h, role: tradable}
+  - {symbol: "SYY", name: "SYY", group: u60h, role: tradable}
+  - {symbol: "KR", name: "KR", group: u60h, role: tradable}
+  - {symbol: "DG", name: "DG", group: u60h, role: tradable}
+  - {symbol: "ROST", name: "ROST", group: u60h, role: tradable}
+  - {symbol: "TJX", name: "TJX", group: u60h, role: tradable}
+  - {symbol: "ORLY", name: "ORLY", group: u60h, role: tradable}
+  - {symbol: "AZO", name: "AZO", group: u60h, role: tradable}
+  - {symbol: "YUM", name: "YUM", group: u60h, role: tradable}
+  - {symbol: "CMG", name: "CMG", group: u60h, role: tradable}
+  - {symbol: "MAR", name: "MAR", group: u60h, role: tradable}
+  - {symbol: "BDX", name: "BDX", group: u60h, role: tradable}
+  - {symbol: "SYK", name: "SYK", group: u60h, role: tradable}
+  - {symbol: "MDT", name: "MDT", group: u60h, role: tradable}
+  - {symbol: "BSX", name: "BSX", group: u60h, role: tradable}
+  - {symbol: "ZBH", name: "ZBH", group: u60h, role: tradable}
+  - {symbol: "CI", name: "CI", group: u60h, role: tradable}
+  - {symbol: "HUM", name: "HUM", group: u60h, role: tradable}
+  - {symbol: "CVS", name: "CVS", group: u60h, role: tradable}
+  - {symbol: "MCK", name: "MCK", group: u60h, role: tradable}
+  - {symbol: "AEP", name: "AEP", group: u60h, role: tradable}
+  - {symbol: "EXC", name: "EXC", group: u60h, role: tradable}
+  - {symbol: "XEL", name: "XEL", group: u60h, role: tradable}
+  - {symbol: "SRE", name: "SRE", group: u60h, role: tradable}
+  - {symbol: "ED", name: "ED", group: u60h, role: tradable}
+  - {symbol: "PSA", name: "PSA", group: u60h, role: tradable}
+  - {symbol: "O", name: "O", group: u60h, role: tradable}
+  - {symbol: "EOG", name: "EOG", group: u60h, role: tradable}
+  - {symbol: "VLO", name: "VLO", group: u60h, role: tradable}
+  - {symbol: SPY, name: SPDR S&P 500 ETF, group: benchmark, role: benchmark}
+  - {symbol: QQQ, name: Invesco QQQ Trust, group: benchmark, role: benchmark}
