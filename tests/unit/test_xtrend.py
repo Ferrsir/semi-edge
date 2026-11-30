@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date
 
 import numpy as np
@@ -279,3 +280,51 @@ def test_each_gate_can_fail_alone() -> None:
     assert g(good, _monthly([0.0] * n))["G4"] is False
     lucky = _monthly([0.5, 0.4, 0.3] + [-0.02] * (n - 3))
     assert g(lucky)["G5"] is False
+
+
+@pytest.mark.parametrize("field", ["high", "low"])
+def test_infinite_high_or_low_fails_closed(field: str) -> None:
+    """F-461: all four prices are validated."""
+    frames = _frames()
+    frames["EFA"].loc[frames["EFA"].index[10], field] = np.inf
+    with pytest.raises(xt.XtrendDataError, match="EFA: non-finite"):
+        xt.build_panel(frames, CAL, start=START, end=END)
+
+
+@pytest.mark.parametrize(
+    "weights", [{"SPY": float("nan")}, {"SPY": 0.5}, {"SPY": 1.2, "GLD": -0.2}, {"XYZ": 1.0}]
+)
+def test_invalid_weights_are_rejected(weights: dict[str, float]) -> None:
+    """F-462: NaN, partial, negative and unknown-symbol targets never reach the simulator."""
+    with pytest.raises(ValueError, match="weights must"):
+        xt.simulate(_panel(), xt.fixed_weights(weights), cost_bps=5,
+                    first_decision=xt.FIRST_DECISION, rebalance=False)  # fmt: skip
+    if math.fsum(weights.values()) != 0.5:  # a partial target is valid in the account view
+        with pytest.raises(ValueError, match="weights must"):
+            xt.self_financing_value({"SPY": 1.0}, weights, 0.0005)
+
+
+def test_account_weights_cap_by_symbol_then_gross() -> None:
+    """F-460: empty slots combine into one SHY weight before the per-position cap."""
+    five_k = {"max_position": 0.25, "max_gross": 0.75}
+    default = {"max_position": 0.05, "max_gross": 0.20}
+    assert xt.account_weights({"SHY": 1.0}, **five_k) == {"SHY": 0.25}
+    three = {"GLD": 1 / 3, "TLT": 1 / 3, "SPY": 1 / 3}
+    assert xt.account_weights(three, **five_k) == pytest.approx(dict.fromkeys(three, 0.25))
+    assert xt.account_weights(three, **default) == pytest.approx(dict.fromkeys(three, 0.05))
+    big = dict.fromkeys(xt.RISKY, 0.1)
+    scaled = xt.account_weights(big, max_position=0.25, max_gross=0.75)
+    assert sum(scaled.values()) == pytest.approx(0.75)
+
+
+def test_account_view_keeps_the_rest_uninvested() -> None:
+    panel = _panel()
+
+    def sizing(w: dict[str, float]) -> dict[str, float]:
+        return xt.account_weights(w, max_position=0.25, max_gross=0.75)
+
+    eq = xt.simulate(panel, xt.B2, cost_bps=0, first_decision=xt.FIRST_DECISION,
+                     rebalance=False, sizing=sizing)  # fmt: skip
+    i = panel.closes.index.get_loc(eq.index[0])
+    spy = panel.closes["SPY"].iloc[i:] / panel.opens["SPY"].iloc[i]
+    pd.testing.assert_series_equal(eq, 0.75 + 0.25 * spy, check_names=False, check_freq=False)

@@ -1,7 +1,7 @@
 # Specification: `xtrend_v1` (cross-asset trend)
 
-Status: **Specified 2026-11-30, before any data for its universe has been fetched for this
-project.** Every rule, sample, cost and gate below is fixed by the commit that merges this file
+Status: **Specified 2026-11-30, before any statistic of this rule has been computed, and before
+any bar of nine of its eleven symbols has been fetched** (SPY and QQQ: see Disclosure). Every rule, sample, cost and gate below is fixed by the commit that merges this file
 (ground rule 3). A later change needs a dated change-log entry, a reason, and results under both
 versions.
 
@@ -49,8 +49,9 @@ beside it.
   returns include distributions. The fetch writes a manifest with source, feed, adjustment,
   symbols, date range, fetch time, row counts and file SHA-256, like the 1-minute manifests.
 - **Validation before any statistic:**
-  - Shared placeholder rule (`semiedge.data.quality.placeholder_mask`); any masked bar on a
-    decision or execution session stops the run.
+  - Shared placeholder rule (`semiedge.data.quality.placeholder_mask`): any masked bar anywhere
+    in the sample, for any of the 11 symbols, stops the run (F-463).
+  - Open, high, low and close must all be finite and positive.
   - Coverage first: every session of the XNYS calendar in the sample exists for all 11 symbols,
     counted and reported, with zero NaN after alignment. A comparison that silently drops missing
     rows is not a check.
@@ -98,11 +99,11 @@ forward ledger records actual quoted spreads at execution to check them.
 ## Benchmarks (same data, same execution rule and costs)
 
 - **B1, 60/40:** 60% SPY, 40% IEF, reset monthly.
-- **B2, SPY:** buy at the first open in January 2017, hold.
+- **B2, SPY:** buy at the first open of February 2017 (the strategy's first trade), hold.
 - **B3, equal weight:** one tenth in each risky asset, reset monthly.
 - **Cash:** SHY, held.
 
-## Gates (all on January 2017 to November 2026, at the decision cost)
+## Gates (all from the first open of February 2017 to the close of 2026-11-27, at the decision cost)
 
 - **G1:** compound annual return above SHY's.
 - **G2:** Sharpe ratio of monthly returns in excess of SHY at least equal to B1's.
@@ -123,13 +124,15 @@ the paired monthly excess returns (block length 6 months, 10,000 resamples, seed
 descriptive), and the minimum track record length for the observed Sharpe against a Sharpe of 0
 at 95% confidence (Bailey and Lopez de Prado, using the skewness and kurtosis of the monthly
 excess returns), set against the months available. The report
-states plainly that about 119 monthly observations cannot distinguish a small Sharpe advantage
+states plainly that 118 monthly observations (February 2017 to November 2026) cannot distinguish a small Sharpe advantage
 from zero.
 
-**Account-level view (reported, not a gate):** the same run under the `5k` profile (75% gross
-cap and 25% per-position cap, so each one-third slot is held at 25% of equity and the rest stays
-in cash), under the default profile (20% gross), and, if the owner approves one, under the
-allocation risk profile.
+**Account-level view (reported, not a gate):** the same decisions under the `5k` profile, the
+default profile and, if the owner approves one, the allocation risk profile. Sizing: the target
+weights are first combined by symbol (two empty slots give one SHY weight of two thirds), then
+each symbol, SHY included, is capped at the profile's per-position limit (`5k`: 25%; default:
+5%), then the total is capped at the profile's gross limit (`5k`: 75%; default: 20%) by scaling
+all weights down equally. Whatever is not invested stays as uninvested cash earning nothing.
 
 ## If it passes: forward SIM ledger
 
@@ -155,10 +158,16 @@ A pass is development evidence only. The confirmation is a frozen forward SIM le
 ## Change log
 
 - 2026-11-30, before any data, after the independent review of rules and engine (Codex FAIL at
-  `17a60c5`, F-451..F-458): first decision moved to January 2017 (F-451), self-financing costs
+  `17a60c5`, F-451..F-458): first decision moved to the end of January 2017 (F-451), self-financing costs
   (F-452), finite-price checks and fixed adjustment tolerances (F-453, F-454), metric, bootstrap
   and track-record conventions (F-455), forward ledger endpoint, quotes and pause rule (F-456),
-  precise disclosure and account view (F-457). No result exists under either version.
+  precise disclosure and account view (F-457), SHY treatment and drift in the allocation-profile
+  proposal (F-458). No result exists under either version.
+- 2026-11-30, before any data, after the re-review (Codex FAIL at `b83ea2e`, F-459..F-464):
+  every evaluation date now starts at the first open of February 2017 with 118 monthly
+  observations (F-459); account-view sizing by symbol after aggregation (F-460); all four prices
+  validated (F-461); non-finite weights rejected (F-462); placeholder bars rejected anywhere in
+  the sample (F-463); status line and this log (F-464). No result exists under any version.
 
 ## If it fails
 

@@ -80,7 +80,9 @@ def build_panel(
         if missing.any():
             first = aligned.index[missing.to_numpy()][0].date()
             raise XtrendDataError(f"{sym}: {int(missing.sum())} missing session(s), first {first}")
-        prices = aligned[["open", "close"]].to_numpy(dtype="float64")
+        if not {"open", "high", "low", "close"} <= set(aligned.columns):
+            raise XtrendDataError(f"{sym}: open, high, low and close are required")
+        prices = aligned[["open", "high", "low", "close"]].to_numpy(dtype="float64")
         if not (np.isfinite(prices).all() and (prices > 0).all()):
             raise XtrendDataError(f"{sym}: non-finite or non-positive price")
         opens[sym], closes[sym] = aligned["open"].astype(float), aligned["close"].astype(float)
@@ -145,6 +147,36 @@ Rule = Callable[[pd.DataFrame], Weights]
 CASH_KEY = "__uninvested__"
 
 
+def check_weights(target: Weights, *, full: bool = True) -> None:
+    """Weights are finite, non-negative, on universe symbols, and sum to 1 (``full``) or at most 1.
+
+    F-462. A rule's target must be full; an account-view target may leave money uninvested.
+    """
+    if not target or any(s not in UNIVERSE for s in target):
+        raise ValueError("weights must name universe symbols")
+    w = list(target.values())
+    total = math.fsum(w)
+    if not all(math.isfinite(x) and x >= 0 for x in w):
+        raise ValueError("weights must be finite and non-negative")
+    if (full and abs(total - 1.0) > 1e-9) or total > 1.0 + 1e-9:
+        raise ValueError("weights must sum to 1" if full else "weights must sum to at most 1")
+
+
+def account_weights(target: Weights, *, max_position: float, max_gross: float) -> Weights:
+    """Account-view sizing (spec, F-460): weights by symbol, each capped, then the total capped.
+
+    The input is already combined by symbol (a dict). The remainder is uninvested cash, which is
+    not in the result.
+    """
+    check_weights(target)
+    if not (0 < max_position <= 1 and 0 < max_gross <= 1):
+        raise ValueError("caps must be in (0, 1]")
+    capped = {s: min(w, max_position) for s, w in target.items() if w > 0}
+    total = sum(capped.values())
+    scale = min(1.0, max_gross / total)
+    return {s: w * scale for s, w in capped.items()}
+
+
 def self_financing_value(current: Mapping[str, float], target: Weights, rate: float) -> float:
     """Post-trade value ``v`` with ``v + rate * sum(|w_s v - c_s|) == sum(c)`` (F-452).
 
@@ -153,8 +185,12 @@ def self_financing_value(current: Mapping[str, float], target: Weights, rate: fl
     traded, so the identity holds exactly. The left side increases strictly in ``v``; solved by
     bisection on ``[0, sum(c)]``.
     """
-    total = float(sum(current.values()))
-    if not (math.isfinite(total) and total > 0 and 0 <= rate < 1):
+    check_weights(target, full=False)
+    values = list(current.values())
+    if not all(math.isfinite(x) and x >= 0 for x in values):
+        raise ValueError("holdings must be finite and non-negative")
+    total = float(sum(values))
+    if not (total > 0 and math.isfinite(rate) and 0 <= rate < 1):
         raise ValueError("invalid portfolio value or cost rate")
     names = (set(target) | set(current)) - {CASH_KEY}  # uninvested money is not a trade
 
@@ -173,12 +209,19 @@ def self_financing_value(current: Mapping[str, float], target: Weights, rate: fl
 
 
 def simulate(
-    panel: Panel, rule: Rule, *, cost_bps: float, first_decision: date, rebalance: bool = True
+    panel: Panel,
+    rule: Rule,
+    *,
+    cost_bps: float,
+    first_decision: date,
+    rebalance: bool = True,
+    sizing: Callable[[Weights], Weights] | None = None,
 ) -> pd.Series:
     """Equity at every close from the first execution, starting at 1.0 before costs.
 
-    ``rule`` sees ``closes`` cut at the decision session. With ``rebalance=False`` only the first
-    decision is executed (buy and hold).
+    ``rule`` sees ``closes`` cut at the decision session and must return full weights. With
+    ``rebalance=False`` only the first decision is executed (buy and hold). ``sizing`` maps the
+    rule's weights to account weights (``account_weights``); the rest is uninvested cash.
     """
     sessions, opens, closes = panel.sessions, panel.opens, panel.closes
     decisions = [i for i in month_end_positions(sessions) if sessions[i] >= first_decision]
@@ -186,7 +229,11 @@ def simulate(
         decisions = decisions[:1]
     if not decisions:
         raise ValueError("no decision in range")
-    pending = {i + 1: rule(closes.iloc[: i + 1]) for i in decisions}
+    pending: dict[int, Weights] = {}
+    for i in decisions:
+        weights = rule(closes.iloc[: i + 1])
+        check_weights(weights)
+        pending[i + 1] = sizing(weights) if sizing is not None else weights
     shares: dict[str, float] = {}
     cash = 1.0
     equity: dict[pd.Timestamp, float] = {}
@@ -194,13 +241,11 @@ def simulate(
     for t in range(decisions[0] + 1, len(sessions)):
         if t in pending:
             target = pending[t]
-            if abs(sum(target.values()) - 1.0) > 1e-9 or min(target.values()) < 0:
-                raise ValueError("weights must be non-negative and sum to 1")
             current = {s: q * opens.iloc[t][s] for s, q in shares.items()}
             current[CASH_KEY] = cash
             value_after = self_financing_value(current, target, rate)
             shares = {s: w * value_after / opens.iloc[t][s] for s, w in target.items() if w > 0}
-            cash = 0.0
+            cash = value_after * (1.0 - math.fsum(target.values()))
         equity[closes.index[t]] = cash + sum(q * closes.iloc[t][s] for s, q in shares.items())
     return pd.Series(equity)
 
