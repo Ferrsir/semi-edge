@@ -66,8 +66,13 @@ unchanged `5k` profile: 1% of equity at risk, at most 25% of equity per position
 is about $1,250.
 
 **Entry order (ADR-019).** An approved entry of `q = approved_shares` is a limit order on the
-open of `t + 1` at the cap price `L = min(stop + B / q, A / q)`, where `B` is the risk budget
-(`max_risk_per_trade_pct * E`) and `A` the position cap (`max_position_pct * E`). In SIM it fills
+open of `t + 1` at the cap price `L = min(stop + B / q, A / q, R / q)`, where `B` is the risk
+budget (`max_risk_per_trade_pct * E`), `A` the position cap (`max_position_pct * E`), and `R` the
+gross capacity left for it. Approved entries are priced in the manager's `(rank, symbol)` order:
+`R = max_gross_exposure_pct * E - X - (sum of q_j * L_j over the entries priced before it)`, with
+`X` the open positions valued at their closes of `t` plus any other pending buy at its limit. So
+even if every entry fills at its limit, gross exposure stays within the unchanged 75% ceiling at
+the closes of `t`. If `L <= stop` the entry is not submitted, with reason `gross_capacity`. In SIM it fills
 at the first 5-minute bar's open plus slippage only if that slipped price is at or below `L`, at
 full size; otherwise it is not filled, the reason `entry_over_risk_cap` is recorded, and nothing
 is resubmitted that session. A gap up therefore skips the entry instead of breaching the budget.
@@ -156,6 +161,8 @@ Paper orders need that ledger to pass and an owner decision. Live trading stays 
 - 2026-11-30, same (Codex re-review at c277bdc, F-966, F-967): unfinished exit intents persist
   across sessions and restarts and come before protection; the gateway prerequisite covers
   limit-price reservations and cold starts.
+- 2026-11-30, same (Codex re-review at 1986add, F-968): the entry limit is also capped by the
+  remaining gross capacity, priced in rank order, so filled entries cannot exceed the 75% ceiling.
 
 ## Labels
 
