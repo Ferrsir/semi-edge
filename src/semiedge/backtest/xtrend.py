@@ -216,12 +216,16 @@ def simulate(
     first_decision: date,
     rebalance: bool = True,
     sizing: Callable[[Weights], Weights] | None = None,
+    trades: list[tuple[date, float]] | None = None,
 ) -> pd.Series:
     """Equity at every close from the first execution, starting at 1.0 before costs.
 
     ``rule`` sees ``closes`` cut at the decision session and must return full weights. With
     ``rebalance=False`` only the first decision is executed (buy and hold). ``sizing`` maps the
-    rule's weights to account weights (``account_weights``); the rest is uninvested cash.
+    rule's weights to account weights (``account_weights``); the rest is uninvested cash. When
+    ``trades`` is a list, each execution appends ``(session, traded / value)``: the notional
+    bought plus sold at the open (initial purchase included, uninvested cash excluded) over the
+    portfolio value at that open before costs.
     """
     sessions, opens, closes = panel.sessions, panel.opens, panel.closes
     decisions = [i for i in month_end_positions(sessions) if sessions[i] >= first_decision]
@@ -244,6 +248,13 @@ def simulate(
             current = {s: q * opens.iloc[t][s] for s, q in shares.items()}
             current[CASH_KEY] = cash
             value_after = self_financing_value(current, target, rate)
+            if trades is not None:
+                held = {k: v for k, v in current.items() if k != CASH_KEY}
+                traded = sum(
+                    abs(target.get(k, 0.0) * value_after - held.get(k, 0.0))
+                    for k in set(target) | set(held)
+                )
+                trades.append((sessions[t], traded / math.fsum(current.values())))
             shares = {s: w * value_after / opens.iloc[t][s] for s, w in target.items() if w > 0}
             cash = value_after * (1.0 - math.fsum(target.values()))
         equity[closes.index[t]] = cash + sum(q * closes.iloc[t][s] for s, q in shares.items())

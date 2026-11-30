@@ -328,3 +328,18 @@ def test_account_view_keeps_the_rest_uninvested() -> None:
     i = panel.closes.index.get_loc(eq.index[0])
     spy = panel.closes["SPY"].iloc[i:] / panel.opens["SPY"].iloc[i]
     pd.testing.assert_series_equal(eq, 0.75 + 0.25 * spy, check_names=False, check_freq=False)
+
+
+def test_turnover_counts_the_initial_purchase_and_rebalances() -> None:
+    """F-478: traded notional over value at each execution open."""
+
+    panel = _panel()
+    trades: list[tuple[object, float]] = []
+    xt.simulate(panel, xt.B2, cost_bps=10, first_decision=xt.FIRST_DECISION,
+                rebalance=False, trades=trades)  # fmt: skip
+    assert len(trades) == 1
+    assert trades[0][1] == pytest.approx(1 / 1.001)  # buy v with v + 0.001 v = 1
+    resets: list[tuple[object, float]] = []
+    xt.simulate(panel, xt.B1, cost_bps=0, first_decision=xt.FIRST_DECISION, trades=resets)
+    assert resets[0][1] == pytest.approx(1.0)
+    assert all(0 < x < 0.5 for _, x in resets[1:])  # monthly drift resets trade a little

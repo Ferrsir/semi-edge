@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import numpy as np
+import pandas as pd
 import pytest
 
+from semiedge.backtest import xtrend as xt
+from semiedge.data.schema import Adjustment, DataFeed, DataSource
+from semiedge.data.store import StoredSeries
 from semiedge.research import run_xtrend as rx
 
 
@@ -29,3 +35,21 @@ def test_sharpe_diff_interval_is_seeded_and_centred() -> None:
     assert (lo, hi) == tuple(rx.sharpe_diff_interval(a, b))  # seeded
     point = (a.mean() / a.std(ddof=1) - b.mean() / b.std(ddof=1)) * np.sqrt(12)
     assert lo < point < hi
+
+
+class _Store:
+    def __init__(self, source: DataSource) -> None:
+        self.source = source
+
+    def read(self, sym: str, *, feed: DataFeed, adjustment: Adjustment) -> StoredSeries:
+        frame = pd.DataFrame({"close": [1.0]}, index=pd.DatetimeIndex(["2016-01-04"]))
+        return StoredSeries(
+            sym, frame, feed, adjustment, self.source, datetime(2026, 11, 30, tzinfo=UTC)
+        )
+
+
+def test_inputs_must_be_alpaca_bars() -> None:
+    """F-476: fixture or synthetic bars in the store are refused."""
+    with pytest.raises(xt.XtrendDataError, match="not Alpaca SIP"):
+        rx._load(_Store(DataSource.FIXTURE), ("GLD",), Adjustment.ALL)
+    assert set(rx._load(_Store(DataSource.ALPACA), ("GLD",), Adjustment.ALL)) == {"GLD"}
