@@ -230,6 +230,17 @@ The lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`) adds H1 to H4.
 - Status: **FAILED in development** (no hold's picks above 0). Results:
   `docs/results/h6b_ml_ranking.md`.
 
+### H4b: machine-learning filter for intraday dips, held to the next session (D, V)
+
+- Spec `docs/specifications/h4b_ml_dip.md` (#215, #216). A minute-scale form of H4 (oversold
+  recovery with a sector turn) and the mirror of H5: buy sharp 5-minute drops below VWAP, with
+  sector behaviour as model inputs, a stop, a target and a hold to `close - 5 min` of the next
+  session. Development gate: pooled out-of-fold AUC at least 0.55 and positive mean R.
+- Prior exposure: D's 1-minute bars were read by H1 and H5; H5's up-jump results were known and
+  shaped the design. Two counts on D (no outcomes) chose the intraday trigger over the daily one:
+  `docs/research/evidence/h4b-feasibility.md`. V's 1-minute bars are unread.
+- Status: **PROPOSED** (spec in review, no H4b statistic).
+
 H2 to H4 remain `PROPOSED`. H2 can now be confirmed only on forward data (its spec was not
 committed before the Stage A report was opened). H3 and H4 can still be confirmed on V if their specs are committed first:
 no test has read V's 1-minute bars, though earlier strategies read its daily outcomes.
