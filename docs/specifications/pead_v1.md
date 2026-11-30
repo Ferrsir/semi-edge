@@ -56,11 +56,16 @@ validation report.
 - **Accepted response:** the first response that is valid JSON, has `symbol` equal to the
   requested symbol, and has a `quarterlyEarnings` list (possibly empty).
   - An error, rate-limit or information message, a non-200 status or malformed JSON is a
-    **failed request**. It is retried on a later day.
+    **failed request**.
   - An accepted response is stored as raw bytes with its SHA-256 and fetch time, and is never
     re-fetched or replaced.
   - A valid empty list is a symbol with no events, which is counted. It is not a failure.
-- **Source-unavailable symbols:** those still without an accepted response when the fetch ends.
+- **Acquisition schedule (fixed, outcome-independent):** the acquisition window is the first fetch
+  day and the 6 calendar days after it. On each of those days, one run requests every symbol
+  still without an accepted response, in universe order, up to 25 requests, stopping early on a
+  rate-limit or information message. The tool refuses to run after the window. The owner cannot
+  stop early or extend it; acquisition ends when every symbol is accepted or the window closes.
+- **Source-unavailable symbols:** those still without an accepted response when acquisition ends.
   They are listed. If more than 6 (10% of U60H) are unavailable, the test does not run, with a
   FAILED-input verdict.
 - **Before any return is computed,** an earnings validation report is committed:
@@ -97,8 +102,10 @@ Both are counted. No row survives a collision.
 
 ## Signal (long only, decided at the close of `a`)
 
-With `C` the close, `S` SPY's close, and `a - 1` the session before `a`. If the stock or SPY is
-missing at `a - 1` or `a`, the event is **no_reaction**: excluded before the signal and counted.
+With `C` the close, `S` SPY's close, and `a - 1` the session before `a`. **Order of exclusions:**
+`no_time`, then duplicates, then the test window, then `no_surprise`, then **no_reaction**: an
+event with a valid surprise whose stock or SPY bar is missing at `a - 1` or `a`. A `no_reaction`
+event is excluded before the signal and counted.
 
 - **reaction** `EAR = ln(C_a / C_(a-1)) - ln(S_a / S_(a-1))`;
 - **surprise** = `reportedEPS - estimatedEPS`, both numeric (anything else: `no_surprise`,
@@ -144,8 +151,9 @@ missing at `a - 1` or `a`, the event is **no_reaction**: excluded before the sig
   2024, 2025 and 2026 (by reaction session), so the result is not one year's luck.
 - **G7:** data coverage:
   - (a) unscorable signal events are at most 5% of signal events that are not incomplete;
-  - (b) `no_reaction` events are at most 5% of the timed, non-duplicate test events with a valid
-    surprise.
+  - (b) `no_reaction` events are at most 5% of the timed, non-duplicate, in-window events with a
+    valid surprise. That population is the one `no_reaction` is drawn from, after the order
+    above.
 
 `pead_v1` passes only if G1 to G7 all hold.
 
@@ -160,8 +168,8 @@ missing at `a - 1` or `a`, the event is **no_reaction**: excluded before the sig
 
 ## Change log
 
-- 2026-11-30, before merge and before any data (Codex pre-data review at 9a3ce01,
-  F-1041..F-1048):
+- 2026-11-30, before merge, before earnings acquisition and before any U60H 2023-2026 return
+  was computed or inspected (Codex pre-data review at 9a3ce01, F-1041..F-1048):
   - `no_reaction` is a separate category, signal membership is fixed at `a`, and G7's numerators
     and denominators are defined;
   - H6's bar dispositions are adopted; EPS values must be finite; source failures,
@@ -172,6 +180,10 @@ missing at `a - 1` or `a`, the event is **no_reaction**: excluded before the sig
   - the account replay and the extra holding periods are removed;
   - the exposure claim is narrowed;
   - price-return labels are required.
+
+- 2026-11-30, same (Codex re-review at c0ffd89, F-1049..F-1051): the exclusion order puts
+  `no_surprise` before `no_reaction`, and G7(b) uses that population; the acquisition schedule is
+  a fixed 7-day window that the tool enforces; the change-log claim is narrowed.
 
 ## If it passes / if it fails
 
