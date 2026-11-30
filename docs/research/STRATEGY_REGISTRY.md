@@ -211,6 +211,13 @@ Conventions for every entry below:
 
 ## Proposed
 
+### core_exposure_v1: market-exposure baseline for the SIM bot (SPY, QQQ, IWM)
+
+- Spec `docs/specifications/core_exposure_v1.md` (#213). Long each ETF while its close is above
+  its 200-day average, 3-ATR trailing stop, `5k` profile. A baseline for building the bot, not a
+  claimed edge; its historical replay is descriptive and has no pass gate.
+- Status: **PROPOSED**.
+
 The lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`) adds H1 to H4.
 
 ### H1: minute-level lead-lag (1,632 tests)
