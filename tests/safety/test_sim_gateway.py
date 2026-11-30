@@ -552,3 +552,26 @@ def test_a_limit_on_open_fill_is_protected_like_a_market_fill():
     gw.on_bar(_k(0), {"NVDA": _bar(100.0, 100.5, 99.5, 100.2)})
     gw.send_order(_oco(stop=99.6))  # live on the entry bar, no gap test, as for market entries
     assert gw.get_positions() == ()
+
+
+def test_market_and_limit_on_open_buys_fill_in_the_order_they_were_sent():
+    """F-991: a market buy sent first is filled first; the later limit-on-open buy that the cash
+    no longer covers is rejected (and the reverse when the limit-on-open buy is sent first)."""
+    for first_market, filled, rejected in ((True, "NVDA", "AMD"), (False, "AMD", "NVDA")):
+        clock = FrozenClock(_k(1))
+        gw = SimGateway(1000.0, "unrestricted", 0.0, parse_client_order_id, CAL, clock, NS)
+        gw.start_session(DAY)
+        gw.on_bar(_k(77), {"NVDA": _bar(100.0)})  # yesterday's close prices the market buy
+        nxt = CAL.next_session(DAY)
+        gw.start_session(nxt)
+        mkt = OrderRequest(make_client_order_id(NS, "entry", nxt, "NVDA", 1), "NVDA",
+                           OrderSide.BUY, 5, "market", "day")  # fmt: skip
+        loo = OrderRequest(make_client_order_id(NS, "entry", nxt, "AMD", 1), "AMD",
+                           OrderSide.BUY, 5, "limit", "opg", limit_price=100.0)  # fmt: skip
+        for req in (mkt, loo) if first_market else (loo, mkt):
+            gw.send_order(req)
+        opening = CAL.session_open(nxt)
+        gw.on_bar(opening, {"NVDA": _bar(150.0), "AMD": _bar(100.0)})
+        status = {o.symbol: o.status for o in gw.list_orders(status="all", after=None)}
+        assert status[filled] is BrokerOrderStatus.FILLED
+        assert status[rejected] is BrokerOrderStatus.REJECTED

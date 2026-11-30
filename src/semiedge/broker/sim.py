@@ -161,18 +161,18 @@ class SimGateway:
         self._bar, self._bars = bar_start, dict(bars)  # F-250: a snapshot, never the caller's
         slip = self.slippage_bps / 10_000.0
         opening = bar_start == self.calendar.session_open(self._current_day_or_raise())
-        for order in self._live(_is_limit_on_open):
+        # one loop over simple orders in the order they were sent (F-991): a buy that the cash no
+        # longer covers is rejected, so the sequence decides which of two buys fills
+        for order in self._live(lambda o: o.ask.order_class == "simple"):
             bar = bars.get(order.ask.symbol)
-            limit = order.ask.limit_price
-            if not opening or bar is None or limit is None or not bar.o * (1 + slip) <= limit:
-                order.status = BrokerOrderStatus.EXPIRED  # decided on the opening bar only
-                order.updated_at = self.clock.now()
-            else:
-                self._fill(order, bar.o * (1 + slip), bar_start)
-        for order in self._live(
-            lambda o: o.ask.order_class == "simple" and o.ask.order_type == "market"
-        ):
-            bar = bars.get(order.ask.symbol)
+            if _is_limit_on_open(order):
+                limit = order.ask.limit_price
+                if not opening or bar is None or limit is None or not bar.o * (1 + slip) <= limit:
+                    order.status = BrokerOrderStatus.EXPIRED  # decided on the opening bar only
+                    order.updated_at = self.clock.now()
+                else:
+                    self._fill(order, bar.o * (1 + slip), bar_start)
+                continue
             if bar is None:
                 if order.ask.side is OrderSide.BUY:
                     # an entry fills on its first bar or not at all, as the backtests'
