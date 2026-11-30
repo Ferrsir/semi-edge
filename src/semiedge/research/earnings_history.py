@@ -114,12 +114,16 @@ def ny_day(moment: datetime) -> date:
 
 
 def _iso_day(value: Any, what: str) -> date:
+    """A canonical ``YYYY-MM-DD`` date; other spellings fail closed (F-1088)."""
     if not isinstance(value, str):
         raise ValueError(f"acquisition record: {what} is not a date")
     try:
-        return date.fromisoformat(value)
+        d = date.fromisoformat(value)
     except ValueError:
         raise ValueError(f"acquisition record: {what} is not a date") from None
+    if d.isoformat() != value:
+        raise ValueError(f"acquisition record: {what} is not a canonical date")
+    return d
 
 
 def load_acquisition(out: Path) -> dict[str, Any]:
@@ -197,12 +201,60 @@ def _request(symbol: str, key: str, http_get: HttpGet) -> tuple[bytes | None, st
         del url  # contains the key
     if status != 200:
         return None, f"http_{int(status)}", "rate_limited" if status == 429 else None
-    if key and key.encode("utf-8") in body:  # F-1084: never persist an echoed key
-        return None, "secret_in_response", None
     ok, reason = accept(body, symbol)
-    if not ok:  # the free tier's daily limit answers with a vendor message
-        return None, reason, "vendor_message" if reason == "vendor_message" else None
+    if reason == "vendor_message":  # the daily limit answers this way: stop, store nothing (F-1090)
+        return None, reason, "vendor_message"
+    if contains_secret(body, key):  # F-1084, F-1087: never persist an echoed key, however encoded
+        return None, "secret_in_response", None
+    if not ok:
+        return None, reason, None
     return body, "ok", None
+
+
+def contains_secret(body: bytes, key: str) -> bool:
+    """The key in the raw bytes, or in any decoded JSON string or object key (escapes resolved)."""
+    if not key:
+        return False
+    if key.encode("utf-8") in body:
+        return True
+    try:
+        doc = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    stack: list[Any] = [doc]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, str) and key in x:
+            return True
+        if isinstance(x, dict):
+            stack.extend(x.keys())
+            stack.extend(x.values())
+        elif isinstance(x, list):
+            stack.extend(x)
+    return False
+
+
+def _start_run(
+    out: Path, syms: tuple[str, ...], manifest: dict[str, Any], run_day: str
+) -> tuple[dict[str, Any], str]:
+    """Validate the window and record today's run before any request; refuse otherwise."""
+    acq = load_acquisition(out)
+    if not acq:
+        # F-1089: a new window starts only on an empty store, never after earlier acquisition
+        if manifest or any((out / f"{s}.json").exists() for s in syms):
+            raise AcquisitionRefusedError("responses exist but the acquisition record is missing")
+        acq = {"first_day": run_day, "requests": {}, "runs": []}
+    end = window_end(acq)
+    assert end is not None  # noqa: S101 - first_day is always set here
+    if run_day > end.isoformat():
+        raise AcquisitionClosedError(f"the acquisition window ended on {end}")
+    if run_day < acq["first_day"]:  # F-1088: never before the window either
+        raise AcquisitionRefusedError("today is before the acquisition window's first day")
+    if run_day in acq["runs"]:
+        raise AcquisitionRefusedError(f"today's acquisition run ({run_day}) already happened")
+    acq["runs"].append(run_day)
+    _write_atomic(out / ACQUISITION, json.dumps(acq, indent=1, sort_keys=True).encode())
+    return acq, run_day
 
 
 def fetch(
@@ -225,17 +277,7 @@ def fetch(
     out.mkdir(parents=True, exist_ok=True)
     manifest = load_manifest(out)
     _adopt_orphans(out, syms, manifest)
-    acq = load_acquisition(out) or {"first_day": ny_day(now()).isoformat(), "requests": {},
-                                    "runs": []}  # fmt: skip
-    run_day = ny_day(now()).isoformat()
-    end = window_end(acq)
-    assert end is not None  # noqa: S101 - set just above
-    if run_day > end.isoformat():
-        raise AcquisitionClosedError(f"the acquisition window ended on {end}")
-    if run_day in acq["runs"]:
-        raise AcquisitionRefusedError(f"today's acquisition run ({run_day}) already happened")
-    acq["runs"].append(run_day)
-    _write_atomic(out / ACQUISITION, json.dumps(acq, indent=1, sort_keys=True).encode())
+    acq, run_day = _start_run(out, syms, manifest, ny_day(now()).isoformat())
     accepted: list[str] = []
     failed: dict[str, str] = {}
     sent = 0

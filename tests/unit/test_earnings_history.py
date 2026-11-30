@@ -121,7 +121,7 @@ def test_a_run_that_reaches_the_next_day_stops_there(tmp_path: Path) -> None:
     """F-1081: the date, window and cap are checked again before every request."""
     get = FakeGet(dict.fromkeys(("MMM", "EMR", "ETN"), (500, b"")))
     clock = _clock(datetime(2026, 12, 2, 4, 59, 50, tzinfo=UTC),  # 23:59:50 New York, Dec 1
-                   datetime(2026, 12, 2, 5, 0, 10, tzinfo=UTC), 3)  # fmt: skip
+                   datetime(2026, 12, 2, 5, 0, 10, tzinfo=UTC), 2)  # fmt: skip
     res = eh.fetch(("MMM", "EMR", "ETN"), tmp_path, KEY, http_get=get, sleep=lambda _: None,
                    now=clock)  # type: ignore[arg-type]  # fmt: skip
     assert res.stopped == "day_changed"
@@ -151,6 +151,8 @@ def test_a_run_that_reaches_the_next_day_stops_there(tmp_path: Path) -> None:
         {"first_day": "not-a-date", "requests": {}, "runs": []},
         {"first_day": "2026-12-01", "requests": {"2026-12-01": 1.5}, "runs": ["2026-12-01"]},
         {"first_day": "2026-12-01", "requests": {}, "runs": ["2026-12-01", "2026-12-01"]},
+        {"first_day": "2026-12-01", "requests": {"20261201": 25}, "runs": ["20261201"]},
+        {"first_day": "20261201", "requests": {}, "runs": []},
     ],
 )
 def test_a_bad_acquisition_record_fails_closed(tmp_path: Path, record: dict[str, object]) -> None:
@@ -197,6 +199,8 @@ def test_an_orphan_response_is_adopted_without_a_new_request(tmp_path: Path) -> 
     """F-1085: a response stored before a crash (no manifest entry) is the first accepted one."""
     first = _body("MMM", [_row("2024-01-23")])
     (tmp_path / "MMM.json").write_bytes(first)
+    acq = {"first_day": "2026-12-01", "requests": {}, "runs": []}
+    (tmp_path / eh.ACQUISITION).write_text(json.dumps(acq), encoding="utf-8")
     get = FakeGet({"MMM": (200, _body("MMM")), "EMR": (200, _body("EMR"))})
     _fetch(tmp_path, get, ("MMM", "EMR"))
     assert all("symbol=MMM" not in u for u in get.urls)
@@ -205,11 +209,55 @@ def test_an_orphan_response_is_adopted_without_a_new_request(tmp_path: Path) -> 
     bad = tmp_path / "bad"
     bad.mkdir()
     (bad / "MMM.json").write_bytes(b"old")
+    (bad / eh.ACQUISITION).write_text(json.dumps(acq), encoding="utf-8")
     get2 = FakeGet({"MMM": (200, _body("MMM"))})
     with pytest.raises(eh.AcquisitionRefusedError, match="not acceptable"):
         _fetch(bad, get2, ("MMM",))
     assert (bad / "MMM.json").read_bytes() == b"old"
     assert get2.urls == []
+
+
+def test_an_encoded_key_echo_is_refused(tmp_path: Path) -> None:
+    """F-1087: a JSON escape such as \\u0053 cannot hide the key from the check."""
+    escaped = f"\\u{ord(KEY[0]):04x}" + KEY[1:]
+    body = ('{"symbol": "MMM", "quarterlyEarnings": [], "note": "' + escaped + '"}').encode()
+    assert KEY.encode() not in body
+    assert eh.contains_secret(body, KEY)
+    res = _fetch(tmp_path, FakeGet({"MMM": (200, body)}), ("MMM",))
+    assert res.failed == {"MMM": "secret_in_response"}
+    assert not (tmp_path / "MMM.json").exists()
+    as_key = json.dumps({"symbol": "MMM", "quarterlyEarnings": [], KEY: 1}).encode()
+    assert eh.contains_secret(as_key, KEY)
+
+
+def test_a_vendor_message_echoing_the_key_still_stops_the_run(tmp_path: Path) -> None:
+    """F-1090: the stop condition survives; nothing is stored."""
+    msg = json.dumps({"Information": f"limit for key {KEY}"}).encode()
+    get = FakeGet({"MMM": (200, msg), "EMR": (200, _body("EMR"))})
+    res = _fetch(tmp_path, get, ("MMM", "EMR"))
+    assert (res.stopped, len(get.urls)) == ("vendor_message", 1)
+    assert not (tmp_path / "MMM.json").exists()
+
+
+def test_no_new_window_over_earlier_acquisition(tmp_path: Path) -> None:
+    """F-1089: responses without an acquisition record fail closed, sending nothing."""
+    get = FakeGet({"MMM": (200, _body("MMM")), "EMR": (200, _body("EMR"))})
+    _fetch(tmp_path, get, ("MMM", "EMR"))
+    (tmp_path / eh.ACQUISITION).unlink()
+    get.urls.clear()
+    with pytest.raises(eh.AcquisitionRefusedError, match="record is missing"):
+        _fetch(tmp_path, get, ("MMM", "EMR", "ETN"), at=NEXT)
+    assert get.urls == []
+
+
+def test_no_request_before_the_window(tmp_path: Path) -> None:
+    """F-1088: a first day in the future refuses the run."""
+    acq = {"first_day": "2026-12-05", "requests": {}, "runs": []}
+    (tmp_path / eh.ACQUISITION).write_text(json.dumps(acq), encoding="utf-8")
+    get = FakeGet({"MMM": (200, _body("MMM"))})
+    with pytest.raises(eh.AcquisitionRefusedError, match="before the acquisition window"):
+        _fetch(tmp_path, get, ("MMM",))
+    assert get.urls == []
 
 
 def test_finite_eps_only() -> None:
