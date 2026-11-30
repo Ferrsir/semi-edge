@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import pickle
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -218,7 +219,8 @@ def test_input_errors_still_write_a_failure_report(
     ])  # fmt: skip
     rh.main()
     report = json.loads((out / "h5_test.json").read_text(encoding="utf-8"))
-    assert report["verdict"].startswith("FAILED (input error): FileNotFoundError")
+    assert report["verdict"].startswith("FAILED: input error reading")
+    assert "FileNotFoundError" in report["verdict"]
 
 
 @pytest.mark.parametrize("bad", [{"threshold": None}, {"features": "f1"}, [], {"model_sha256": 1}])
@@ -270,3 +272,65 @@ def test_a_defect_is_recorded_as_error_not_as_a_result(
         rh.main()
     verdict = json.loads((out / "h5_develop.json").read_text(encoding="utf-8"))["verdict"]
     assert verdict.startswith("ERROR (not a result): RuntimeError")
+
+
+def test_malformed_json_freeze_is_a_failed_input(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """F-602: bad JSON at the input boundary is FAILED, not a defect."""
+    frozen = tmp_path / "f.json"
+    frozen.write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(rh, "FREEZE", frozen)
+    monkeypatch.setattr(rh, "committed", lambda path: None)
+    with pytest.raises(rh.H5FailedError, match=r"input error reading .*JSONDecodeError"):
+        rh.check_freeze()
+
+
+def test_corrupt_parquet_is_a_failed_input(tmp_path: Path) -> None:
+    """F-602: an invalid Parquet file in a cache is FAILED at the read boundary."""
+    base = tmp_path / "raw" / "bars" / "1min" / "feed=sip" / "adjustment=split"
+    base.mkdir(parents=True)
+    expected = {}
+    for s in rh.SYMBOLS:
+        (base / f"{s}.parquet").write_bytes(b"not parquet")
+        expected[s] = hashlib.sha256(b"not parquet").hexdigest()[:16]
+    with pytest.raises(rh.H5FailedError, match="input error reading"):
+        rh.check_cache(tmp_path, expected, rh.V_START, rh.V_END)
+
+
+@pytest.mark.parametrize("exc", [KeyError("internal"), TypeError("bad call"), ValueError("x")])
+def test_unexpected_errors_are_defects(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, exc: Exception
+) -> None:
+    """F-601: KeyError, TypeError or ValueError outside an input boundary is ERROR, re-raised."""
+
+    def broken(*args: object) -> None:
+        raise exc
+
+    monkeypatch.setattr(rh, "develop", broken)
+    out = tmp_path / "out"
+    monkeypatch.setattr("sys.argv", ["run_h5", "develop", "--data-dir", str(tmp_path),
+                                     "--output", str(out)])  # fmt: skip
+    with pytest.raises(type(exc)):
+        rh.main()
+    verdict = json.loads((out / "h5_develop.json").read_text(encoding="utf-8"))["verdict"]
+    assert verdict.startswith("ERROR (not a result)")
+
+
+def test_fit_leaves_inputs_and_partly_filled_columns_alone() -> None:
+    """F-604: only columns with no finite value are replaced; the caller's frame is unchanged."""
+    ev = _events(3000, np.random.default_rng(11))
+    ev["f14"] = np.where(np.arange(3000) % 2 == 0, np.inf, np.nan)  # non-finite only: empty
+    ev["f15"] = np.where(np.arange(3000) < 10, 1.0, np.nan)  # partly finite: kept as is
+    before = ev.copy()
+    m = rh.fit(ev)
+    assert m.h5_empty_features_ == ["f14"]
+    pd.testing.assert_frame_equal(ev, before)
+
+
+def test_rebuild_hash_with_an_empty_feature_is_stable() -> None:
+    ev = _events(3000, np.random.default_rng(12))
+    ev["f14"] = np.nan
+    a = hashlib.sha256(pickle.dumps(rh.fit(ev))).hexdigest()
+    b = hashlib.sha256(pickle.dumps(rh.fit(ev.copy()))).hexdigest()
+    assert a == b

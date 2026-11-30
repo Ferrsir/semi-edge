@@ -23,6 +23,7 @@ here trades.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import pickle
@@ -72,6 +73,17 @@ class H5FailedError(RuntimeError):
     """A rule of the spec ends H5 (as opposed to a programming error)."""
 
 
+@contextlib.contextmanager
+def reading(what: str) -> Any:
+    """Input boundary (F-601, F-602): a missing, unreadable or malformed input file (OSError,
+    or ValueError such as bad JSON or invalid Parquet) is a FAILED input, reported as such.
+    Errors anywhere else are defects and reach the ERROR handler."""
+    try:
+        yield
+    except (OSError, ValueError) as exc:
+        raise H5FailedError(f"input error reading {what}: {type(exc).__name__}: {exc}") from exc
+
+
 # ------------------------------------------------------------------ provenance
 
 
@@ -100,7 +112,8 @@ def report_hashes(path: Path) -> dict[str, str]:
     """``symbol -> first 16 hex of SHA-256`` from a committed validation report."""
     committed(path)
     pattern = r"^\| ([A-Z]+) \|.*`([0-9a-f]{16})` \|\s*$"
-    return dict(re.findall(pattern, path.read_text("utf-8"), re.M))
+    with reading(str(path)):
+        return dict(re.findall(pattern, path.read_text("utf-8"), re.M))
 
 
 def check_cache(data_dir: Path, expected: dict[str, str], start: date, end: date) -> None:
@@ -110,9 +123,11 @@ def check_cache(data_dir: Path, expected: dict[str, str], start: date, end: date
     hi = pd.Timestamp(end.isoformat(), tz="America/New_York") + pd.Timedelta(days=1)
     for sym in SYMBOLS:
         path = base / f"{sym}.parquet"
-        if not path.exists() or expected.get(sym) != _sha(path)[:16]:
+        with reading(str(path)):
+            digest = _sha(path) if path.exists() else ""
+            index = pd.DatetimeIndex(pd.read_parquet(path, columns=[]).index if digest else [])
+        if expected.get(sym) != digest[:16] or not digest:
             raise H5FailedError(f"{sym}: input in {data_dir} differs from its validated file")
-        index = pd.read_parquet(path, columns=[]).index
         if len(index) == 0 or index.min() < lo or index.max() >= hi:
             raise H5FailedError(f"{sym}: the cache in {data_dir} holds bars outside its block")
 
@@ -199,8 +214,9 @@ def load_events(
     sessions = cal.sessions_in_range(start, end)
     frames: dict[str, list[pd.DataFrame]] = {s: [] for s in SYMBOLS}
     for data_dir in data_dirs:
-        loaded = load_minute_frames(data_dir, SYMBOLS, feed=DataFeed.SIP,
-                                    adjustment=Adjustment.SPLIT)  # fmt: skip
+        with reading(str(data_dir)):
+            loaded = load_minute_frames(data_dir, SYMBOLS, feed=DataFeed.SIP,
+                                        adjustment=Adjustment.SPLIT)  # fmt: skip
         missing = [s for s in SYMBOLS if s not in loaded]
         if missing:
             raise H5FailedError(f"no 1-minute cache for {missing} in {data_dir}")
@@ -335,11 +351,14 @@ def freeze(develop_dir: Path) -> dict[str, Any]:
     if _git("status", "--porcelain", "--", *ENGINE_PATHS).stdout.strip():
         raise H5FailedError("engine files have uncommitted changes")
     dev_path = develop_dir / "h5_develop.json"
-    dev = json.loads(dev_path.read_text(encoding="utf-8"))
+    with reading(str(dev_path)):
+        dev = json.loads(dev_path.read_text(encoding="utf-8"))
     if "threshold" not in dev:
         raise H5FailedError("development did not pass; nothing to freeze")
     model_path = develop_dir / "h5_model.pkl"
-    if _sha(model_path) != dev["model_sha256"]:
+    with reading(str(model_path)):
+        model_sha = _sha(model_path)
+    if model_sha != dev.get("model_sha256"):
         raise H5FailedError("model file differs from the development report")
     return {
         "spec": str(SPEC.relative_to(ROOT)), "spec_sha256": _sha(SPEC),
@@ -357,7 +376,8 @@ def freeze(develop_dir: Path) -> dict[str, Any]:
 def check_freeze() -> dict[str, Any]:
     """F-561: the committed freeze must match the files in use, before V is opened."""
     committed(FREEZE)
-    fr = json.loads(FREEZE.read_text(encoding="utf-8"))
+    with reading(str(FREEZE)):
+        fr = json.loads(FREEZE.read_text(encoding="utf-8"))
     schema = {"spec_sha256": str, "uv_lock_sha256": str, "features": list, "engine_commit": str,
               "d_validation_report_sha256": str, "develop_report_sha256": str,
               "model_sha256": str, "threshold": float}  # fmt: skip
@@ -382,7 +402,9 @@ def check_freeze() -> dict[str, Any]:
 def test_v(data_dir: Path, v_dir: Path, develop_dir: Path, report: dict[str, Any]) -> None:
     fr = check_freeze()
     dev_path = develop_dir / "h5_develop.json"
-    if _sha(dev_path) != fr["develop_report_sha256"]:
+    with reading(str(dev_path)):
+        dev_sha = _sha(dev_path)
+    if dev_sha != fr["develop_report_sha256"]:
         raise H5FailedError("development report differs from the frozen one")
     report["freeze"] = {"path": str(FREEZE.relative_to(ROOT)), "sha256": _sha(FREEZE), **fr}
     thr = float(fr["threshold"])
@@ -514,8 +536,6 @@ def main() -> None:
             test_v(args.data_dir, args.v_data_dir, args.develop, report)
     except H5FailedError as exc:
         report["verdict"] = f"FAILED: {exc}"
-    except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:  # bad inputs (F-571/2)
-        report["verdict"] = f"FAILED (input error): {type(exc).__name__}: {exc}"
     except Exception as exc:
         # Anything else is a defect, not a result: record it and stop.
         report["verdict"] = f"ERROR (not a result): {type(exc).__name__}: {exc}"
