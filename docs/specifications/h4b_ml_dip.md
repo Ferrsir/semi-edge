@@ -24,10 +24,17 @@ maximum hold to the next session's close.
   outcomes, aggregated; FAILED in development, `docs/results/h5_ml_filter.md`). H5's 18 features
   include SMH, QQQ and sector-factor returns, and their permutation importance on up-jumps is
   known (small). H4b develops on D.
+- **H5's results shaped this design.** H5's failure on up-jumps (aggregate outcomes and small
+  feature importances) came before the owner's idea of buying dips and holding to a price target,
+  and before this design. H4b is therefore not an independent hypothesis: it is a new test,
+  chosen with H5's results known, whose rules are fixed here before any H4b outcome is computed.
 - Before this spec, to check that the design can be trained, two counts were computed on D, with
   no return, label or outcome: the `dip_v1` S1 condition (RSI2 < 10, stock and SMH above their
   50-session averages) fired 362 times, 169 with a next-morning sector turn by 12:00; and the H4b
-  trigger below fired 10,317 times (2019 2,276; 2020 2,726; 2021 2,401; 2022 2,914).
+  trigger below fired 10,317 times (2019 2,276; 2020 2,726; 2021 2,401; 2022 2,914). The low first
+  count is why the daily version was dropped and the intraday trigger chosen. The exact scripts,
+  the definition of the sector turn, code identity, inputs and command are in
+  `docs/research/evidence/h4b-feasibility.md`. Only the printed counts were inspected.
 - **V, 2023-01-03..2024-11-12.** No intraday bar of V has been fetched or read (H5 stopped before
   V). V's daily bars were read by earlier daily strategies. H4b uses V's 1-minute bars once. After
   that, V is spent for intraday tests.
@@ -42,6 +49,10 @@ returns, `sigma`, session close, daily scale, warm-up, VWAP, the 18 features and
 the model and its settings, the empty-feature rule, the training failure rules, the walk-forward
 folds, the selection of every trigger before outcomes in V, the freeze, the separate V cache, and
 the reporting list.
+
+**Features 17 and 18 count H4b's own dip triggers** (defined below), never H5's up-jump
+triggers: 17 is the number of H4b triggers in the same stock earlier in the session, and 18 is the
+number of the 16 stocks with an H4b trigger in bin `k` (all stocks' triggers found first).
 
 ## Trigger (long only, decided at the bin's end)
 
@@ -93,16 +104,21 @@ Every V trigger is scored before any outcome; selected = score at or above the t
 accepted = selected and ok; incomplete events are left out and counted. All means are pooled at
 the decision cost unless named.
 
+**Session of an event:** each event belongs, with its whole R, to its **trigger session** `d`,
+even though it exits in session `d + 1`. This rule fixes bootstrap membership (an event is drawn
+whenever its trigger session is drawn, once per draw of that session), and the session sums of Y5.
+
 - **Y1:** at least 100 accepted events.
 - **Y2:** mean R above 0, and its one-sided 90% lower bound above 0, from a moving-block bootstrap
-  over V sessions in calendar order (blocks of 5 sessions, so overnight holds stay together; block
+  over V sessions in calendar order (blocks of 5 sessions; blocks keep the dependence between
+neighbouring sessions inside a block, while block boundaries still break some of it; block
   starts uniform over the `N - 4` possible; `ceil(N / 5)` blocks cut to `N` sessions; one common
   draw for all stocks; pooled mean per draw, 0 if no event; 10,000 draws;
   `numpy.random.default_rng(20261130)`; the 10th percentile, linear interpolation).
 - **Y3:** mean R of accepted events above the mean of all ok V triggers.
 - **Y4:** mean R at the stress cost above 0.
-- **Y5:** with every V session ranked by the sum of its accepted R (zero sums included, ties to the
-  earlier date), the mean of accepted events outside the top five sessions is above 0.
+- **Y5:** with every V session ranked by the sum of the accepted R of events triggered in it (zero
+  sums included, ties to the earlier date), the mean of accepted events outside the top five sessions is above 0.
 - **Y6:** at most 5% of all V triggers, and at most 5% of selected ones, are unfillable or
   unscorable (incomplete left out).
 - Also reported: the V AUC on all ok triggers (descriptive; the owner's 0.55 target applies to
@@ -116,3 +132,11 @@ A pass leads, each in its own PR, to a strategy spec under the unchanged `5k` pr
 forward SIM ledger of 120 sessions with its pass rule fixed first, and paper orders only after it
 passes and the owner decides. Live trading stays prohibited. A failure is recorded with every
 number above; nothing is changed to rescue it.
+
+## Change log
+
+- 2026-11-30, before merge and before any H4b statistic (Codex pre-data review at 860d951,
+  F-881..F-885): features 17-18 count H4b's own triggers; events belong to their trigger session
+  for Y2 and Y5, and the block wording is corrected; H5's influence on the design is disclosed;
+  the feasibility counts are made reproducible in `docs/research/evidence/h4b-feasibility.md`;
+  H4b is registered in `docs/research/STRATEGY_REGISTRY.md`.
