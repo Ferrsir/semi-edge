@@ -224,9 +224,9 @@ The lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`) adds H1 to H4.
 
 - Spec `docs/specifications/h6b_ml_ranking.md` (#209, #210, #211). The same question as H6 on the
   same universe, redesigned after H6's design failure (informed by H6's event counts only).
-- 102,060 stock-days; fold AUCs 0.48-0.52 for every hold; top-3 picks' mean R (vs SPY, after
-  costs) -0.083 / -0.073 / -0.049 for 1 / 3 / 5 sessions, against -0.136 / -0.077 / -0.057 for
-  all stock-days.
+- 102,060 eligible stock-days; fold AUCs 0.482-0.523; on 2019-2022 out-of-fold predictions, the
+  top-3 picks' mean R (vs SPY, after costs, volatility-scaled) -0.083 / -0.073 / -0.049 for 1 / 3
+  / 5 sessions, against -0.136 / -0.077 / -0.057 for all ok stock-days of those years.
 - Status: **FAILED in development** (no hold's picks above 0). Results:
   `docs/results/h6b_ml_ranking.md`.
 
