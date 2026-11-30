@@ -113,13 +113,38 @@ def ny_day(moment: datetime) -> date:
     return moment.astimezone(ZoneInfo("America/New_York")).date()
 
 
+def _iso_day(value: Any, what: str) -> date:
+    if not isinstance(value, str):
+        raise ValueError(f"acquisition record: {what} is not a date")
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"acquisition record: {what} is not a date") from None
+
+
 def load_acquisition(out: Path) -> dict[str, Any]:
+    """The acquisition record, validated; any inconsistency fails closed (F-1082)."""
     path = out / ACQUISITION
     if not path.exists():
         return {}
     doc = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(doc, dict) or not isinstance(doc.get("requests", {}), dict):
+    if not isinstance(doc, dict) or set(doc) != {"first_day", "requests", "runs"}:
         raise ValueError("acquisition record is malformed")
+    first = _iso_day(doc["first_day"], "first_day")
+    last = first + timedelta(days=WINDOW_DAYS - 1)
+    requests, runs = doc["requests"], doc["runs"]
+    if not isinstance(requests, dict) or not isinstance(runs, list):
+        raise ValueError("acquisition record is malformed")
+    for day, n in requests.items():
+        d = _iso_day(day, "a request day")
+        if not first <= d <= last or type(n) is not int or not 0 <= n <= MAX_PER_DAY:
+            raise ValueError("acquisition record has an impossible request count")
+    for day in runs:
+        d = _iso_day(day, "a run day")
+        if not first <= d <= last:
+            raise ValueError("acquisition record has a run outside the window")
+    if len(set(runs)) != len(runs) or set(requests) - set(runs):
+        raise ValueError("acquisition record is inconsistent")
     return doc
 
 
@@ -137,6 +162,49 @@ def acquisition_ended(out: Path, symbols: Iterable[str], today: date) -> bool:
     return end is not None and today > end
 
 
+class AcquisitionRefusedError(RuntimeError):
+    """Today's run already happened, or the stored state needs attention first."""
+
+
+def _adopt_orphans(out: Path, symbols: tuple[str, ...], manifest: dict[str, Any]) -> list[str]:
+    """F-1085: a response stored before a crash, with no manifest entry, is the first accepted
+    response. It is adopted (never re-fetched) if it is still acceptable, else refused."""
+    adopted = []
+    for s in symbols:
+        path = out / f"{s}.json"
+        if s in manifest or not path.exists():
+            continue
+        body = path.read_bytes()
+        if accept(body, s) != (True, "ok"):
+            raise AcquisitionRefusedError(f"{path} is not in the manifest and is not acceptable")
+        stamp = datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(timespec="seconds")
+        manifest[s] = {"sha256": hashlib.sha256(body).hexdigest(), "fetched_at": stamp,
+                       "recovered": "adopted after an interrupted run"}  # fmt: skip
+        adopted.append(s)
+    if adopted:
+        _write_atomic(out / MANIFEST, json.dumps(manifest, indent=1, sort_keys=True).encode())
+    return adopted
+
+
+def _request(symbol: str, key: str, http_get: HttpGet) -> tuple[bytes | None, str, str | None]:
+    """One request: ``(accepted body, "ok", None)`` or ``(None, reason, stop-the-run reason)``."""
+    url = f"{URL}?{urlencode({'function': 'EARNINGS', 'symbol': symbol, 'apikey': key})}"
+    try:
+        status, body = http_get(url, {}, 30.0)
+    except Exception as exc:  # transport error: keep the class name only, never the text
+        return None, f"transport_{type(exc).__name__.lower()}", None
+    finally:
+        del url  # contains the key
+    if status != 200:
+        return None, f"http_{int(status)}", "rate_limited" if status == 429 else None
+    if key and key.encode("utf-8") in body:  # F-1084: never persist an echoed key
+        return None, "secret_in_response", None
+    ok, reason = accept(body, symbol)
+    if not ok:  # the free tier's daily limit answers with a vendor message
+        return None, reason, "vendor_message" if reason == "vendor_message" else None
+    return body, "ok", None
+
+
 def fetch(
     symbols: Iterable[str],
     out: Path,
@@ -146,53 +214,51 @@ def fetch(
     sleep: Callable[[float], None] = time.sleep,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> FetchResult:
-    """Request each symbol without an accepted response, in order; store the first accepted one.
+    """One acquisition run: request each symbol without an accepted response, in order, and
+    store the first accepted response.
 
-    At most ``MAX_PER_DAY`` requests per New York calendar day, and none after the window.
+    At most one run per New York calendar day (F-1083), at most ``MAX_PER_DAY`` requests that
+    day, none outside the window; the date, window and cap are checked again before every
+    request, and a run that reaches the next day stops there (F-1081).
     """
+    syms = tuple(symbols)
     out.mkdir(parents=True, exist_ok=True)
     manifest = load_manifest(out)
-    acq = load_acquisition(out)
-    today = ny_day(now()).isoformat()
+    _adopt_orphans(out, syms, manifest)
+    acq = load_acquisition(out) or {"first_day": ny_day(now()).isoformat(), "requests": {},
+                                    "runs": []}  # fmt: skip
+    run_day = ny_day(now()).isoformat()
     end = window_end(acq)
-    if end is not None and today > end.isoformat():
+    assert end is not None  # noqa: S101 - set just above
+    if run_day > end.isoformat():
         raise AcquisitionClosedError(f"the acquisition window ended on {end}")
-    acq.setdefault("first_day", today)
-    acq.setdefault("requests", {})
+    if run_day in acq["runs"]:
+        raise AcquisitionRefusedError(f"today's acquisition run ({run_day}) already happened")
+    acq["runs"].append(run_day)
+    _write_atomic(out / ACQUISITION, json.dumps(acq, indent=1, sort_keys=True).encode())
     accepted: list[str] = []
     failed: dict[str, str] = {}
     sent = 0
-    for symbol in symbols:
+    for symbol in syms:
         if symbol in manifest:
             continue  # accepted earlier: never re-fetched or replaced
-        if int(acq["requests"].get(today, 0)) >= MAX_PER_DAY:
-            return FetchResult(tuple(accepted), failed, "daily_limit")
         if sent:
             sleep(PAUSE_SECONDS)
+        if ny_day(now()).isoformat() != run_day:
+            return FetchResult(tuple(accepted), failed, "day_changed")
+        if int(acq["requests"].get(run_day, 0)) >= MAX_PER_DAY:
+            return FetchResult(tuple(accepted), failed, "daily_limit")
         sent += 1
-        acq["requests"][today] = int(acq["requests"].get(today, 0)) + 1
+        acq["requests"][run_day] = int(acq["requests"].get(run_day, 0)) + 1
         _write_atomic(out / ACQUISITION, json.dumps(acq, indent=1, sort_keys=True).encode())
-        url = f"{URL}?{urlencode({'function': 'EARNINGS', 'symbol': symbol, 'apikey': key})}"
-        try:
-            status, body = http_get(url, {}, 30.0)
-        except Exception as exc:  # transport error: keep the class name only, never the text
-            failed[symbol] = f"transport_{type(exc).__name__.lower()}"
-            continue
-        finally:
-            del url  # contains the key
-        if status != 200:
-            failed[symbol] = f"http_{int(status)}"
-            if status == 429:
-                return FetchResult(tuple(accepted), failed, "rate_limited")
-            continue
-        ok, reason = accept(body, symbol)
-        if not ok:
+        body, reason, stop = _request(symbol, key, http_get)
+        if body is None:
             failed[symbol] = reason
-            if reason == "vendor_message":  # the free tier's daily limit answers this way
-                return FetchResult(tuple(accepted), failed, "vendor_message")
+            if stop is not None:
+                return FetchResult(tuple(accepted), failed, stop)
             continue
         path = out / f"{symbol}.json"
-        if path.exists():
+        if path.exists():  # pragma: no cover - orphans are adopted before any request
             raise FileExistsError(f"{path} exists but is not in the manifest; refusing to replace")
         _write_atomic(path, body)
         manifest[symbol] = {"sha256": hashlib.sha256(body).hexdigest(),
@@ -211,7 +277,7 @@ def finite(value: Any) -> float | None:
         return None
     try:
         x = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # F-1086: 10**400 is valid JSON
         return None
     return x if math.isfinite(x) else None
 

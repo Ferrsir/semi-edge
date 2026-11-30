@@ -57,6 +57,9 @@ def test_accept_rules() -> None:
     assert eh.accept(json.dumps({"symbol": "MMM"}).encode(), "MMM") == (False, "no_quarterly_list")
 
 
+NEXT = DAY1 + timedelta(days=1)
+
+
 def test_first_accepted_response_is_stored_once_and_never_replaced(tmp_path: Path) -> None:
     get = FakeGet({"MMM": (200, _body("MMM", [_row("2024-01-23")])), "EMR": (500, b"")})
     res = _fetch(tmp_path, get, ("MMM", "EMR"))
@@ -65,11 +68,11 @@ def test_first_accepted_response_is_stored_once_and_never_replaced(tmp_path: Pat
     manifest = eh.load_manifest(tmp_path)
     first = (tmp_path / "MMM.json").read_bytes()
     assert manifest["MMM"]["fetched_at"] == "2026-12-01T15:00:00+00:00"
-    # a second run asks only for what is still missing, and MMM's file is unchanged
+    # the next day's run asks only for what is still missing; MMM's file is unchanged
     get.answers["MMM"] = (200, _body("MMM", [_row("2025-01-01")]))
     get.answers["EMR"] = (200, _body("EMR"))
     get.urls.clear()
-    res2 = _fetch(tmp_path, get, ("MMM", "EMR"))
+    res2 = _fetch(tmp_path, get, ("MMM", "EMR"), at=NEXT)
     assert res2.accepted == ("EMR",)
     assert all("symbol=MMM" not in u for u in get.urls)
     assert (tmp_path / "MMM.json").read_bytes() == first
@@ -82,18 +85,24 @@ def test_vendor_message_and_429_stop_the_run_without_storing(tmp_path: Path) -> 
     assert (res.stopped, res.accepted) == ("vendor_message", ())
     assert not (tmp_path / "MMM.json").exists()
     get2 = FakeGet({"MMM": (429, b""), "EMR": (200, _body("EMR"))})
-    assert _fetch(tmp_path, get2, ("MMM", "EMR")).stopped == "rate_limited"
+    assert _fetch(tmp_path, get2, ("MMM", "EMR"), at=NEXT).stopped == "rate_limited"
     assert len(get2.urls) == 1
 
 
-def test_daily_cap_counts_every_run_and_the_key_is_never_stored(tmp_path: Path) -> None:
+def test_one_run_per_day_and_the_daily_cap(tmp_path: Path) -> None:
+    """F-1083: a second run the same New York day is refused, even after a stop."""
     syms = tuple(f"S{i}" for i in range(30))
     get = FakeGet(dict.fromkeys(syms, (500, b"")))  # every request fails, so all are retried
     res = _fetch(tmp_path, get, syms)
     assert (len(get.urls), res.stopped) == (25, "daily_limit")
-    assert _fetch(tmp_path, get, syms).stopped == "daily_limit"  # a second run the same day
-    assert len(get.urls) == 25
-    _fetch(tmp_path, get, syms, at=DAY1 + timedelta(days=1))  # the next day: 25 more
+    with pytest.raises(eh.AcquisitionRefusedError, match="already happened"):
+        _fetch(tmp_path, get, syms)
+    rl = FakeGet(dict.fromkeys(syms, (429, b"")))
+    _fetch(tmp_path, rl, syms, at=NEXT)
+    with pytest.raises(eh.AcquisitionRefusedError):
+        _fetch(tmp_path, rl, syms, at=NEXT + timedelta(hours=3))  # retry after a stop: refused
+    assert len(rl.urls) == 1
+    _fetch(tmp_path, get, syms, at=NEXT + timedelta(days=1))
     assert len(get.urls) == 50
     assert all("function=EARNINGS" in u and u.startswith(eh.URL + "?") for u in get.urls)
     for f in tmp_path.iterdir():
@@ -101,12 +110,63 @@ def test_daily_cap_counts_every_run_and_the_key_is_never_stored(tmp_path: Path) 
     assert KEY not in repr(res)
 
 
+def _clock(before: datetime, after: datetime, n: int) -> object:
+    """Answers ``before`` for the first ``n`` reads of the time (the run's setup and its first
+    request), then ``after``."""
+    times = iter([before] * n + [after] * 20)
+    return lambda: next(times)
+
+
+def test_a_run_that_reaches_the_next_day_stops_there(tmp_path: Path) -> None:
+    """F-1081: the date, window and cap are checked again before every request."""
+    get = FakeGet(dict.fromkeys(("MMM", "EMR", "ETN"), (500, b"")))
+    clock = _clock(datetime(2026, 12, 2, 4, 59, 50, tzinfo=UTC),  # 23:59:50 New York, Dec 1
+                   datetime(2026, 12, 2, 5, 0, 10, tzinfo=UTC), 3)  # fmt: skip
+    res = eh.fetch(("MMM", "EMR", "ETN"), tmp_path, KEY, http_get=get, sleep=lambda _: None,
+                   now=clock)  # type: ignore[arg-type]  # fmt: skip
+    assert res.stopped == "day_changed"
+    assert len(get.urls) == 1
+    assert eh.load_acquisition(tmp_path)["requests"] == {"2026-12-01": 1}
+    # on the window's last day, a run reaching midnight sends nothing after the window
+    last = tmp_path / "late"
+    last.mkdir()
+    acq = {"first_day": "2026-12-01", "requests": {}, "runs": []}
+    (last / eh.ACQUISITION).write_text(json.dumps(acq), encoding="utf-8")
+    get2 = FakeGet(dict.fromkeys(("MMM", "EMR"), (500, b"")))
+    clock2 = _clock(datetime(2026, 12, 8, 4, 59, 50, tzinfo=UTC),
+                    datetime(2026, 12, 8, 5, 0, 10, tzinfo=UTC), 2)  # fmt: skip
+    res2 = eh.fetch(("MMM", "EMR"), last, KEY, http_get=get2, sleep=lambda _: None,
+                    now=clock2)  # type: ignore[arg-type]  # fmt: skip
+    assert (res2.stopped, len(get2.urls)) == ("day_changed", 1)
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"requests": {"2026-12-01": 3}, "runs": ["2026-12-01"]},  # no first_day
+        {"first_day": "2026-12-01", "requests": {"2026-12-01": -5}, "runs": ["2026-12-01"]},
+        {"first_day": "2026-12-01", "requests": {"2026-12-01": 26}, "runs": ["2026-12-01"]},
+        {"first_day": "2026-12-01", "requests": {"2026-12-09": 1}, "runs": ["2026-12-09"]},
+        {"first_day": "2026-12-01", "requests": {"2026-12-01": 1}, "runs": []},
+        {"first_day": "not-a-date", "requests": {}, "runs": []},
+        {"first_day": "2026-12-01", "requests": {"2026-12-01": 1.5}, "runs": ["2026-12-01"]},
+        {"first_day": "2026-12-01", "requests": {}, "runs": ["2026-12-01", "2026-12-01"]},
+    ],
+)
+def test_a_bad_acquisition_record_fails_closed(tmp_path: Path, record: dict[str, object]) -> None:
+    """F-1082: nothing is sent when the stored record is inconsistent."""
+    (tmp_path / eh.ACQUISITION).write_text(json.dumps(record), encoding="utf-8")
+    get = FakeGet({"MMM": (200, _body("MMM"))})
+    with pytest.raises(ValueError, match="acquisition record"):
+        _fetch(tmp_path, get, ("MMM",), at=datetime(2026, 12, 3, 15, tzinfo=UTC))
+    assert get.urls == []
+
+
 def test_the_window_is_seven_new_york_days_and_then_closed(tmp_path: Path) -> None:
     get = FakeGet({"MMM": (500, b""), "EMR": (200, _body("EMR"))})
     _fetch(tmp_path, get, ("MMM", "EMR"))
     assert eh.load_acquisition(tmp_path)["first_day"] == "2026-12-01"
-    _fetch(tmp_path, get, ("MMM", "EMR"), at=DAY1 + timedelta(days=6))  # last day: allowed
-    late = datetime(2026, 12, 8, 4, 30, tzinfo=UTC)  # 23:30 New York on Dec 7: still allowed
+    late = datetime(2026, 12, 8, 4, 30, tzinfo=UTC)  # 23:30 New York on Dec 7: the last day
     _fetch(tmp_path, get, ("MMM", "EMR"), at=late)
     with pytest.raises(eh.AcquisitionClosedError, match="2026-12-07"):
         _fetch(tmp_path, get, ("MMM", "EMR"), at=datetime(2026, 12, 8, 15, tzinfo=UTC))
@@ -124,17 +184,37 @@ def test_transport_error_keeps_only_the_class_name(tmp_path: Path) -> None:
     assert KEY not in repr(res)
 
 
-def test_unmanifested_file_is_never_overwritten(tmp_path: Path) -> None:
-    (tmp_path / "MMM.json").write_bytes(b"old")
-    get = FakeGet({"MMM": (200, _body("MMM"))})
-    with pytest.raises(FileExistsError):
-        _fetch(tmp_path, get, ("MMM",))
-    assert (tmp_path / "MMM.json").read_bytes() == b"old"
+def test_a_response_echoing_the_key_is_never_stored(tmp_path: Path) -> None:
+    """F-1084: an otherwise acceptable response that contains the key is refused."""
+    echo = json.dumps({"symbol": "MMM", "quarterlyEarnings": [], "debug": KEY}).encode()
+    res = _fetch(tmp_path, FakeGet({"MMM": (200, echo)}), ("MMM",))
+    assert res.failed == {"MMM": "secret_in_response"}
+    assert not (tmp_path / "MMM.json").exists()
+    assert all(KEY not in f.read_text(encoding="utf-8") for f in tmp_path.iterdir())
+
+
+def test_an_orphan_response_is_adopted_without_a_new_request(tmp_path: Path) -> None:
+    """F-1085: a response stored before a crash (no manifest entry) is the first accepted one."""
+    first = _body("MMM", [_row("2024-01-23")])
+    (tmp_path / "MMM.json").write_bytes(first)
+    get = FakeGet({"MMM": (200, _body("MMM")), "EMR": (200, _body("EMR"))})
+    _fetch(tmp_path, get, ("MMM", "EMR"))
+    assert all("symbol=MMM" not in u for u in get.urls)
+    assert (tmp_path / "MMM.json").read_bytes() == first
+    assert "recovered" in eh.load_manifest(tmp_path)["MMM"]
+    bad = tmp_path / "bad"
+    bad.mkdir()
+    (bad / "MMM.json").write_bytes(b"old")
+    get2 = FakeGet({"MMM": (200, _body("MMM"))})
+    with pytest.raises(eh.AcquisitionRefusedError, match="not acceptable"):
+        _fetch(bad, get2, ("MMM",))
+    assert (bad / "MMM.json").read_bytes() == b"old"
+    assert get2.urls == []
 
 
 def test_finite_eps_only() -> None:
     assert eh.finite("1.5") == 1.5
-    for bad in ("None", "", None, "nan", "inf", "-Infinity", True, "abc"):
+    for bad in ("None", "", None, "nan", "inf", "-Infinity", True, "abc", 10**400):
         assert eh.finite(bad) is None, bad
 
 
