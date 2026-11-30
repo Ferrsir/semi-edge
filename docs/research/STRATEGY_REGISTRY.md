@@ -201,6 +201,14 @@ Conventions for every entry below:
   fetched; its 1-minute bars stay unread (its daily bars were read earlier). Results:
   `docs/results/h5_ml_filter.md`.
 
+### H6: machine-learning filter for multi-day holds on 60 unseen stocks
+
+- Spec `docs/specifications/h6_ml_multiday.md` (#203, #204, #205, #207); daily bars 2016-2022.
+- The trigger fired 910 times; the first fold had 436 labeled events, below the 1,000-event
+  minimum, so all three holds (1, 3, 5 sessions) failed before any model was trained.
+- Status: **FAILED in development (too few events)**. No performance statistic exists; the test
+  block was not used. Results: `docs/results/h6_ml_multiday.md`.
+
 ## Proposed
 
 The lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`) adds H1 to H4.
