@@ -196,6 +196,12 @@ events, by year, by stock and by weekday, V AUC, and the commands and hashes of 
   until enough 2016 sessions exist, so triggers start in 2016 once their inputs are defined, and
   features that need longer windows are NaN until then. The folds, blocks and gates are
   unchanged.
+- 2026-11-30, while building the engine and before any statistic: the spec did not say what
+  happens to a V trigger whose exit session falls after 2026-11-27, the last fetched session
+  (its bars are not missing; they do not exist yet). Such an event gets the status
+  **incomplete**: it is left out of V's gates, including W6, and counted. This mirrors the D rule
+  (events whose exit is after D's end are left out of development). At most the last 5 sessions'
+  triggers are affected.
 
 ## If it passes
 
