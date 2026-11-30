@@ -166,6 +166,9 @@ def develop_hold(ev: pd.DataFrame, sessions: list[date], h: int, out: Path) -> d
 
 
 def develop(data_dir: Path, out: Path, report: dict[str, Any]) -> None:
+    if _git("status", "--porcelain", "--", *ENGINE_PATHS).stdout.strip():
+        raise H6bFailedError("engine files have uncommitted changes")
+    report["engine_commit"] = _git("rev-parse", "HEAD").stdout.strip()  # F-801
     check_inputs(data_dir)
     report["data_sha256"] = data_hashes(data_dir)
     sessions = sessions_between(START, D_END)
@@ -219,7 +222,10 @@ def freeze(develop_dir: Path) -> dict[str, Any]:
             raise H6bFailedError(f"hold {h}: model file differs from the development report")
         holds[h] = {"model_sha256": sha}
     check_holds(holds, dev)
-    return {"spec_sha256": _sha(SPEC), "engine_commit": _git("rev-parse", "HEAD").stdout.strip(),
+    head = _git("rev-parse", "HEAD").stdout.strip()
+    if dev.get("engine_commit") != head:  # F-801: freeze only what this engine developed
+        raise H6bFailedError("development was produced by a different engine commit")
+    return {"spec_sha256": _sha(SPEC), "engine_commit": head,
             "uv_lock_sha256": _sha(LOCK), "features": list(h6.FEATURES),
             "validation_report_sha256": _sha(VALIDATION), "data_sha256": dev["data_sha256"],
             "develop_report_sha256": _sha(dev_path), "holds": holds}  # fmt: skip
@@ -308,7 +314,7 @@ def test(data_dir: Path, develop_dir: Path, report: dict[str, Any]) -> None:
     report["selection"] = {h: {"eligible": len(ev), "selected": int(s.sum()),
                                "scores_sha256": hashlib.sha256(scores[h].tobytes()).hexdigest()}
                            for h, s in sel.items()}  # fmt: skip
-    ev = h6.attach_outcomes(bars, ev)
+    ev = h6.attach_outcomes(bars, ev, holds=tuple(int(h) for h in models))  # F-802
     v_sessions = [s for s in sessions if s >= V_START]
     report["holds"] = {}
     for h in models:
@@ -320,6 +326,8 @@ def test(data_dir: Path, develop_dir: Path, report: dict[str, Any]) -> None:
         res["auc_v"] = auc(kept, scores[h][done])
         res["summary"] = selection_summary(kept, sel[h][done])
         res["distributions"] = distributions(kept, sel[h][done])
+        accepted = sel[h][done] & (kept["status"] == "ok").to_numpy()
+        res["distinct_stocks_accepted"] = int(kept.loc[accepted, "symbol"].nunique())  # F-803
         res["distinct_stocks_selected"] = int(kept.loc[sel[h][done], "symbol"].nunique())
         st = view["status"].to_numpy()
         res["X6_alternative"] = bool(

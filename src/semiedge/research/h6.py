@@ -215,12 +215,14 @@ def events(bars: Mapping[str, Bars], sessions: list[date], *, with_outcomes: boo
     return attach_outcomes(bars, frame) if with_outcomes else frame
 
 
-def attach_outcomes(bars: Mapping[str, Bars], ev: pd.DataFrame) -> pd.DataFrame:
+def attach_outcomes(
+    bars: Mapping[str, Bars], ev: pd.DataFrame, holds: tuple[int, ...] = HOLDS
+) -> pd.DataFrame:
     """Per hold: status, exit day, R at both costs and the label (computed after scoring in V)."""
     out = ev.copy()
     spy = bars[BENCH]
     scales = {sym: scale(bars[sym].close) for sym in set(ev["symbol"])}
-    for h in HOLDS:
+    for h in holds:
         st, r, rs = [], [], []
         for sym, d in zip(ev["symbol"], ev["day"], strict=True):
             s_d = float(scales[sym][int(d)])

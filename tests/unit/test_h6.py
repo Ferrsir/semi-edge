@@ -449,3 +449,84 @@ def test_x_gates_values() -> None:
 def test_h6b_engine_identity() -> None:
     assert "src/semiedge/research/run_h6b.py" in rb.ENGINE_PATHS
     assert "src/semiedge/research/h6.py" in rb.ENGINE_PATHS
+
+
+def test_every_stock_day_prefix_run_matches_full_run() -> None:
+    """F-804: a run cut at session k gives the same eligible rows and features up to k."""
+    frames = _planted()
+    full = h6.events(_bars(frames), SESSIONS, with_outcomes=False, every_stock_day=True)
+    k = 300
+    part = h6.events({s: h6.clean(f.iloc[:k], SESSIONS[:k])[0] for s, f in frames.items()},
+                     SESSIONS[:k], with_outcomes=False, every_stock_day=True)  # fmt: skip
+    cols = ["symbol", "day", *h6.FEATURES]
+    exp = full[full["day"] < k][cols].sort_values(["symbol", "day"]).reset_index(drop=True)
+    pd.testing.assert_frame_equal(
+        part[cols].sort_values(["symbol", "day"]).reset_index(drop=True), exp
+    )
+
+
+def test_outcomes_only_for_requested_holds() -> None:
+    """F-802: failed holds never reach outcome evaluation."""
+    bars = _bars(_planted())
+    bare = h6.events(bars, SESSIONS, with_outcomes=False)
+    out = h6.attach_outcomes(bars, bare, holds=(3,))
+    assert "status_3" in out.columns
+    assert "status_1" not in out.columns
+    assert "status_5" not in out.columns
+
+
+def test_h6b_test_rebuilds_from_d_only_first(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """F-804: after the freeze checks, the first bars read are D-only (until 2022-12-30)."""
+    import hashlib
+    import json
+
+    dev_dir = tmp_path / "dev"
+    dev_dir.mkdir()
+    holds = {"1": {"failed": "gate"}, "3": GOOD_B, "5": {"failed": "gate"}}
+    (dev_dir / "h6b_develop.json").write_text(json.dumps({"holds": holds}), encoding="utf-8")
+    dev_sha = hashlib.sha256((dev_dir / "h6b_develop.json").read_bytes()).hexdigest()
+    fr = {"holds": holds, "develop_report_sha256": dev_sha, "data_sha256": {"x": "y"}}
+    monkeypatch.setattr(rb, "check_freeze", lambda: fr)
+    monkeypatch.setattr(rb, "check_inputs", lambda d: None)
+    monkeypatch.setattr(rb, "data_hashes", lambda d: {"x": "y"})
+    calls: list[object] = []
+
+    class StopError(Exception):
+        pass
+
+    def fake_load(data_dir: Path, sessions: list[date], *, until: date | None = None) -> None:
+        calls.append(until)
+        raise StopError
+
+    monkeypatch.setattr(rb, "load", fake_load)
+    with pytest.raises(StopError):
+        rb.test(tmp_path, dev_dir, {})
+    assert calls == [rb.D_END]
+
+
+def test_freeze_needs_the_developing_engine(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """F-801: a development report from another engine commit cannot be frozen."""
+    import json
+    import subprocess
+
+    dev_dir = tmp_path / "dev"
+    dev_dir.mkdir()
+    import hashlib
+
+    (dev_dir / "h6b_model_h3.pkl").write_bytes(b"model")
+    sha = hashlib.sha256(b"model").hexdigest()
+    (dev_dir / "h6b_develop.json").write_text(json.dumps({
+        "engine_commit": "0" * 40, "data_sha256": {},
+        "holds": {"1": {"failed": "a"}, "3": {"model_sha256": sha}, "5": {"failed": "c"}},
+    }), encoding="utf-8")  # fmt: skip
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args, 0, stdout="" if args[0] == "status" else "f" * 40)
+
+    monkeypatch.setattr(rb, "_git", git)
+    with pytest.raises(rb.H6bFailedError, match="different engine commit"):
+        rb.freeze(dev_dir)
