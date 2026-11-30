@@ -201,7 +201,9 @@ events, by year, by stock and by weekday, V AUC, and the commands and hashes of 
   (its bars are not missing; they do not exist yet). Such an event gets the status
   **incomplete**: it is left out of V's gates, including W6, and counted. This mirrors the D rule
   (events whose exit is after D's end are left out of development). At most the last 5 sessions'
-  triggers are affected.
+  triggers are affected. Versions (F-698): this amended rule decides; the V report also gives
+  W6 under the original text, where those events count as missing, so both versions are
+  reported. Resolved before any statistic and without looking at any outcome.
 
 ## If it passes
 

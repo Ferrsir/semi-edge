@@ -32,10 +32,11 @@ import pandas as pd
 
 from semiedge.data.calendar import TradingCalendar
 from semiedge.data.schema import Adjustment, DataFeed, DataSource
-from semiedge.data.store import ParquetBarStore
 from semiedge.research import h6
 from semiedge.research.run_h5 import (
+    MIN_TRAIN,
     ROOT,
+    THRESHOLDS,
     H5FailedError,
     _git,
     _sha,
@@ -44,11 +45,8 @@ from semiedge.research.run_h5 import (
     choose_threshold,
     committed,
     describe,
-    fit,
-    importance,
+    model,
     reading,
-    score,
-    summary,
 )
 
 START, D_END = date(2016, 1, 4), date(2022, 12, 30)
@@ -67,12 +65,83 @@ FREEZE = ROOT / "docs/research/evidence/h6-freeze.json"
 LOCK = ROOT / "uv.lock"
 ENGINE_PATHS = (
     "src/semiedge/research/h6.py", "src/semiedge/research/run_h6.py",
-    "src/semiedge/research/run_h5.py", "src/semiedge/data", "pyproject.toml", "uv.lock",
+    "src/semiedge/research/run_h5.py", "src/semiedge/research/h5.py", "src/semiedge/data",
+    "pyproject.toml", "uv.lock",
 )  # fmt: skip
+NOT_OK = ("unfillable", "unscorable_stock", "unscorable_benchmark")
 
 
 class H6FailedError(H5FailedError):
     """A rule of the H6 spec ends a hold or the test."""
+
+
+# ------------------------------------------------------------------ model on H6's 16 features
+
+
+def fit(train: pd.DataFrame) -> Any:
+    """H5's model and rules (spec, "Model") on H6's 16 features (F-691)."""
+    ok = train[train["status"] == "ok"]
+    if len(ok) < MIN_TRAIN or ok["y"].nunique() < 2:
+        raise H6FailedError(
+            f"training set has {len(ok)} labeled events and {ok['y'].nunique()} class(es)"
+        )
+    x = ok[list(h6.FEATURES)].to_numpy(dtype="float64", copy=True)
+    empty = ~np.isfinite(x).any(axis=0)
+    x[:, empty] = 0.0  # the empty-feature rule (spec, F-629)
+    m = model()
+    m.fit(x, ok["y"].to_numpy())
+    m.h6_empty_features_ = [f for f, e in zip(h6.FEATURES, empty, strict=True) if e]
+    return m
+
+
+def score(m: Any, ev: pd.DataFrame) -> np.ndarray:
+    if ev.empty:
+        return np.empty(0)
+    out: np.ndarray = m.predict_proba(ev[list(h6.FEATURES)].to_numpy(dtype="float64"))[:, 1]
+    return out
+
+
+def importance(m: Any, test: pd.DataFrame) -> dict[str, float] | None:
+    from sklearn.inspection import permutation_importance  # noqa: PLC0415
+
+    ok = test[test["status"] == "ok"]
+    if ok["y"].nunique() < 2:
+        return None
+    r = permutation_importance(m, ok[list(h6.FEATURES)].to_numpy(dtype="float64"),
+                               ok["y"].to_numpy(), scoring="roc_auc", n_repeats=10,
+                               random_state=SEED)  # fmt: skip
+    return {f: float(v) for f, v in zip(h6.FEATURES, r.importances_mean, strict=True)}
+
+
+def summary(ev: pd.DataFrame, scores: np.ndarray, threshold: float) -> dict[str, Any]:
+    """Counts per status, for all and for selected events (F-692), and R descriptions."""
+    selected = scores >= threshold
+    status = ev["status"].to_numpy()
+    acc = ev[selected & (status == "ok")]
+    out: dict[str, Any] = {"events": len(ev), "selected": int(selected.sum()),
+                           "accepted": len(acc)}  # fmt: skip
+    for st in NOT_OK:
+        out[st] = int((status == st).sum())
+        out[f"selected_{st}"] = int((selected & (status == st)).sum())
+    out["not_ok"] = int(np.isin(status, NOT_OK).sum())
+    out["selected_not_ok"] = int((selected & np.isin(status, NOT_OK)).sum())
+    out["mean_R"] = float(acc["R"].mean()) if len(acc) else None
+    out["mean_R_stress"] = float(acc["R_stress"].mean()) if len(acc) else None
+    out["accepted_R"] = describe(acc)
+    return out
+
+
+def distributions(view: pd.DataFrame, sc: np.ndarray, thr: float) -> dict[str, Any]:
+    """Accepted and all scorable events: overall, by year, by stock and by weekday (F-693)."""
+    v = view.assign(selected=sc >= thr, year=pd.to_datetime(view["session"]).dt.year,
+                    weekday=[d.weekday() for d in view["session"]])  # fmt: skip
+    ok = v[v["status"] == "ok"]
+    out: dict[str, Any] = {"overall": {"accepted": describe(ok[ok["selected"]]),
+                                       "all": describe(ok)}}  # fmt: skip
+    for key in ("year", "symbol", "weekday"):
+        out[key] = {str(k): {"accepted": describe(g[g["selected"]]), "all": describe(g)}
+                    for k, g in ok.groupby(key)}  # fmt: skip
+    return out
 
 
 # ------------------------------------------------------------------ data
@@ -82,17 +151,33 @@ def _path(data_dir: Path, sym: str) -> Path:
     return data_dir / "raw" / "bars" / "daily" / "feed=sip" / "adjustment=split" / f"{sym}.parquet"
 
 
-def load(data_dir: Path, sessions: list[date]) -> tuple[dict[str, h6.Bars], dict[str, Any]]:
-    """Cleaned bars for U60H and SPY on ``sessions`` (Alpaca SIP split-adjusted only)."""
-    store = ParquetBarStore(data_dir)
+def read_raw(data_dir: Path, sym: str, *, until: date | None = None) -> pd.DataFrame:
+    """The raw rows of one file, with provenance checked, before any disposition (F-696).
+
+    With ``until``, only rows dated on or before it are decoded (F-697).
+    """
+    path = _path(data_dir, sym)
+    filters = [("session", "<=", pd.Timestamp(until))] if until is not None else None
+    with reading(str(path)):
+        frame = pd.read_parquet(path, filters=filters)
+    prov = {k: set(frame[k].astype(str)) for k in ("source", "feed", "adjustment")}
+    expected = {"source": {DataSource.ALPACA.value}, "feed": {DataFeed.SIP.value},
+                "adjustment": {Adjustment.SPLIT.value}}  # fmt: skip
+    if len(frame) and prov != expected:
+        raise H6FailedError(f"{sym}: rows are not Alpaca SIP split-adjusted bars")
+    return frame
+
+
+def load(
+    data_dir: Path, sessions: list[date], *, until: date | None = None
+) -> tuple[dict[str, h6.Bars], dict[str, Any]]:
+    """Cleaned bars for U60H and SPY on ``sessions``, the spec's dispositions applied."""
     bars, facts = {}, {}
     for sym in SYMBOLS:
-        with reading(str(_path(data_dir, sym))):
-            series = store.read(sym, feed=DataFeed.SIP, adjustment=Adjustment.SPLIT)
-        if series is None or series.source != DataSource.ALPACA:
-            raise H6FailedError(f"{sym}: no Alpaca SIP split-adjusted daily bars")
-        bars[sym], v = h6.clean(series.frame, sessions)
-        facts[sym] = {**v.__dict__, "fetched_at": series.fetched_at.isoformat()}
+        frame = read_raw(data_dir, sym, until=until)
+        bars[sym], v = h6.clean(frame, sessions)
+        fetched = sorted(set(frame["fetched_at"].astype(str))) if len(frame) else []
+        facts[sym] = {**v.__dict__, "fetched_at": fetched}
     return bars, facts
 
 
@@ -150,16 +235,18 @@ def develop_hold(ev: pd.DataFrame, sessions: list[date], h: int, out: Path) -> d
             tst = dev[year == test].reset_index(drop=True)
             sc = score(m, tst)
             folds.append({"train": list(years), "test": test, "auc": auc(tst, sc),
-                          "empty_features_in_training": m.h5_empty_features_,
+                          "empty_features_in_training": m.h6_empty_features_,
                           "by_threshold": {f"{t:.2f}": summary(tst, sc, t)
-                                           for t in (0.50, 0.55, 0.60, 0.65)}})  # fmt: skip
+                                           for t in THRESHOLDS}})  # fmt: skip
             parts.append(tst)
             scores.append(sc)
             m_last, t_last = m, tst
         rep["folds"] = folds
         oof, oof_sc = pd.concat(parts, ignore_index=True), np.concatenate(scores)
-        pooled = {t: summary(oof, oof_sc, t) for t in (0.50, 0.55, 0.60, 0.65)}
+        pooled = {t: summary(oof, oof_sc, t) for t in THRESHOLDS}
         rep["pooled_by_threshold"] = {f"{t:.2f}": v for t, v in pooled.items()}
+        rep["pooled_distributions"] = {f"{t:.2f}": distributions(oof, oof_sc, t)
+                                       for t in THRESHOLDS}  # fmt: skip
         rep["permutation_importance_2022"] = importance(m_last, t_last)
         best = choose_threshold(pooled)
         if best is None:
@@ -169,15 +256,24 @@ def develop_hold(ev: pd.DataFrame, sessions: list[date], h: int, out: Path) -> d
         blob = pickle.dumps(final)
         (out / f"h6_model_h{h}.pkl").write_bytes(blob)
         rep.update(threshold=best, model_sha256=hashlib.sha256(blob).hexdigest(),
-                   final_empty_features=final.h5_empty_features_)  # fmt: skip
+                   final_empty_features=final.h6_empty_features_)  # fmt: skip
     except H5FailedError as exc:  # F-628: a failed fit fails this hold only
         rep["folds"] = folds
         rep["failed"] = str(exc)
     return rep
 
 
+def data_hashes(data_dir: Path) -> dict[str, str]:
+    out = {}
+    for sym in SYMBOLS:
+        with reading(str(_path(data_dir, sym))):
+            out[sym] = _sha(_path(data_dir, sym))
+    return out
+
+
 def develop(data_dir: Path, out: Path, report: dict[str, Any]) -> None:
     check_inputs(data_dir)
+    report["data_sha256"] = data_hashes(data_dir)
     sessions = sessions_between(START, D_END)
     bars, facts = load(data_dir, sessions)
     report["inputs"] = facts
@@ -212,22 +308,42 @@ def freeze(develop_dir: Path) -> dict[str, Any]:
         raise H6FailedError("every hold failed in development; nothing to freeze")
     return {"spec_sha256": _sha(SPEC), "engine_commit": _git("rev-parse", "HEAD").stdout.strip(),
             "uv_lock_sha256": _sha(LOCK), "features": list(h6.FEATURES),
-            "validation_report_sha256": _sha(VALIDATION),
+            "validation_report_sha256": _sha(VALIDATION), "data_sha256": dev["data_sha256"],
             "develop_report_sha256": _sha(dev_path), "holds": holds}  # fmt: skip
+
+
+def check_holds(holds: Any, dev: dict[str, Any] | None = None) -> None:
+    """F-694: exactly holds 1/3/5, each a failure or a hash and a grid threshold, one alive,
+    and (when given) the same as the development report."""
+    if not isinstance(holds, dict) or set(holds) != {str(h) for h in h6.HOLDS}:
+        raise H6FailedError("freeze must list exactly holds 1, 3 and 5")
+    for h, r in holds.items():
+        if isinstance(r, dict) and set(r) == {"failed"} and isinstance(r["failed"], str):
+            continue
+        ok = (isinstance(r, dict) and set(r) == {"model_sha256", "threshold"}
+              and isinstance(r["model_sha256"], str) and len(r["model_sha256"]) == 64
+              and r["threshold"] in THRESHOLDS)  # fmt: skip
+        if not ok:
+            raise H6FailedError(f"hold {h}: malformed freeze entry")
+        if dev is not None:
+            d = dev["holds"][h]
+            if d.get("threshold") != r["threshold"] or d.get("model_sha256") != r["model_sha256"]:
+                raise H6FailedError(f"hold {h}: freeze differs from the development report")
+    if all("failed" in r for r in holds.values()):
+        raise H6FailedError("no hold survived development")
 
 
 def check_freeze() -> dict[str, Any]:
     committed(FREEZE)
     with reading(str(FREEZE)):
         fr = json.loads(FREEZE.read_text(encoding="utf-8"))
-    keys = ("spec_sha256", "engine_commit", "uv_lock_sha256", "features",
-            "validation_report_sha256", "develop_report_sha256", "holds")  # fmt: skip
-    if (
-        not isinstance(fr, dict)
-        or any(k not in fr for k in keys)
-        or not isinstance(fr["holds"], dict)
-    ):
+    keys = (
+        "spec_sha256", "engine_commit", "uv_lock_sha256", "features", "validation_report_sha256",
+        "data_sha256", "develop_report_sha256", "holds",
+    )  # fmt: skip
+    if not isinstance(fr, dict) or any(k not in fr for k in keys):
         raise H6FailedError("freeze record is malformed")
+    check_holds(fr["holds"])
     bad = [name for name, ok in (
         ("spec", _sha(SPEC) == fr["spec_sha256"]), ("uv.lock", _sha(LOCK) == fr["uv_lock_sha256"]),
         ("features", fr["features"] == list(h6.FEATURES)),
@@ -280,6 +396,9 @@ def w_gates(view: pd.DataFrame, sc: np.ndarray, thr: float, sessions: list[date]
     gates["passes"] = all(gates.values())
     return {"gates": gates, "mean_R": mean, "lower_bound": bound, "missing_share_all": miss_all,
             "missing_share_selected": miss_sel, "top5_sessions_removed": [str(d) for d, _ in top],
+            "W3_baseline_mean_R": float(allv["R"].mean()) if len(allv) else None,
+            "W4_stress_mean_R": float(acc["R_stress"].mean()) if len(acc) else None,
+            "W5_remaining_mean_R": float(rest["R"].mean()) if len(rest) else None,
             "accepted": describe(acc), "all": describe(allv)}  # fmt: skip
 
 
@@ -289,11 +408,15 @@ def test(data_dir: Path, develop_dir: Path, report: dict[str, Any]) -> None:
     with reading(str(dev_path)):
         if _sha(dev_path) != fr["develop_report_sha256"]:
             raise H6FailedError("development report differs from the frozen one")
+        dev = json.loads(dev_path.read_text(encoding="utf-8"))
+    check_holds(fr["holds"], dev)
     check_inputs(data_dir)
+    if data_hashes(data_dir) != fr["data_sha256"]:
+        raise H6FailedError("data files differ from the frozen hashes")
     report["freeze"] = fr
     # 1. Rebuild every surviving model from D (bars cut at D's end) and match its hash.
     d_sessions = sessions_between(START, D_END)
-    d_bars, _ = load(data_dir, d_sessions)
+    d_bars, _ = load(data_dir, d_sessions, until=D_END)  # only D rows are decoded (F-697)
     d_ev = h6.events(d_bars, d_sessions)
     models = {}
     for h, spec in fr["holds"].items():
@@ -321,9 +444,19 @@ def test(data_dir: Path, develop_dir: Path, report: dict[str, Any]) -> None:
     for h, (_, thr) in models.items():
         view = h6.hold_view(ev, int(h))
         done = (view["status"] != "incomplete").to_numpy()
-        res = w_gates(view[done].reset_index(drop=True), scores[h][done], thr, v_sessions)
+        kept = view[done].reset_index(drop=True)
+        res = w_gates(kept, scores[h][done], thr, v_sessions)
         res["incomplete_left_out"] = int((~done).sum())
-        res["auc_v"] = auc(view[done].reset_index(drop=True), scores[h][done])
+        res["auc_v"] = auc(kept, scores[h][done])
+        res["summary"] = summary(kept, scores[h][done], thr)
+        res["distributions"] = distributions(kept, scores[h][done], thr)
+        # F-698: W6 under the original text too, where incomplete events count as missing
+        st = view["status"].to_numpy()
+        sel = scores[h] >= thr
+        res["W6_original_version"] = bool(
+            float((st != "ok").mean()) <= MAX_MISSING_SHARE
+            and (float((st[sel] != "ok").mean()) if sel.any() else 1.0) <= MAX_MISSING_SHARE
+        )
         report["holds"][h] = res
     for h, spec in fr["holds"].items():
         if "failed" in spec:

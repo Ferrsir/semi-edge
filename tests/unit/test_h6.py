@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -219,3 +220,119 @@ def test_w_gates() -> None:
     assert g["passes"] is True
     holes = view.assign(status=["ok"] * 189 + ["unscorable_stock"] * 51)
     assert rr.w_gates(holes, np.ones(n), 0.5, sessions)["gates"]["W6"] is False
+
+
+# ------------------------------------------------------------------ model path and runner checks
+
+
+def _events_frame(n: int, seed: int) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal((n, len(h6.FEATURES)))
+    ev = pd.DataFrame(x, columns=list(h6.FEATURES))
+    ev["status"] = "ok"
+    ev["y"] = (x[:, 0] + 0.5 * rng.standard_normal(n) > 0).astype(int)
+    ev["R"] = np.where(ev["y"] == 1, 0.4, -0.4)
+    ev["R_stress"] = ev["R"] - 0.1
+    ev["session"] = [SESSIONS[i % len(SESSIONS)] for i in range(n)]
+    ev["symbol"] = [h6.U60H[i % 60] for i in range(n)]
+    return ev
+
+
+def test_model_path_on_sixteen_features() -> None:
+    """F-691: fit, score and importance run on H6's 16 features."""
+    pytest.importorskip("sklearn")
+    ev = _events_frame(1500, 1)
+    ev["f9"] = np.nan  # an empty training column is left out (spec, F-629)
+    m = rr.fit(ev)
+    assert m.h6_empty_features_ == ["f9"]
+    sc = rr.score(m, ev)
+    assert sc.shape == (1500,)
+    imp = rr.importance(m, ev)
+    assert imp is not None
+    assert set(imp) == set(h6.FEATURES)
+    with pytest.raises(rr.H6FailedError, match="999 labeled"):
+        rr.fit(_events_frame(999, 2))
+
+
+def test_summary_counts_every_reason() -> None:
+    """F-692: each failure reason, its total and the selected ones are counted."""
+    ev = _events_frame(6, 3)
+    ev["status"] = ["ok", "unfillable", "unscorable_stock", "unscorable_benchmark", "ok", "ok"]
+    s = rr.summary(ev, np.array([1, 1, 1, 0, 0, 1.0]), 0.5)
+    assert (s["unfillable"], s["unscorable_stock"], s["unscorable_benchmark"]) == (1, 1, 1)
+    assert s["not_ok"] == 3
+    assert s["selected_not_ok"] == 2
+    assert s["accepted"] == 2
+
+
+GOOD = {"model_sha256": "a" * 64, "threshold": 0.55}
+
+
+@pytest.mark.parametrize(
+    "holds",
+    [
+        {"1": GOOD},  # missing holds
+        {"1": GOOD, "3": GOOD, "5": {**GOOD, "threshold": 0.01}},  # off the grid
+        {"1": GOOD, "3": GOOD, "5": {"model_sha256": "short", "threshold": 0.5}},
+        {"1": {"failed": "x"}, "3": {"failed": "y"}, "5": {"failed": "z"}},  # none alive
+        {"1": GOOD, "3": GOOD, "5": {**GOOD, "extra": 1}},
+    ],
+)
+def test_malformed_freeze_holds_are_refused(holds: dict[str, object]) -> None:
+    """F-694."""
+    with pytest.raises(rr.H6FailedError):
+        rr.check_holds(holds)
+
+
+def test_freeze_must_match_the_development_report() -> None:
+    holds = {"1": GOOD, "3": {"failed": "no threshold"}, "5": GOOD}
+    rr.check_holds(holds)
+    dev = {"holds": {"1": GOOD, "3": {"failed": "no threshold"}, "5": {**GOOD, "threshold": 0.6}}}
+    with pytest.raises(rr.H6FailedError, match="hold 5: freeze differs"):
+        rr.check_holds(holds, dev)
+
+
+def test_engine_identity_covers_the_h5_schema() -> None:
+    """F-695: h5.py is part of the frozen engine."""
+    assert "src/semiedge/research/h5.py" in rr.ENGINE_PATHS
+
+
+def _write_file(tmp_path: Path, frame: pd.DataFrame, sym: str = "MMM") -> Path:
+    path = rr._path(tmp_path, sym)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out = frame.assign(source="alpaca", feed="sip", adjustment="split",
+                       fetched_at=pd.Timestamp("2026-11-30", tz="UTC"))  # fmt: skip
+    out.index.name = "session"
+    out.to_parquet(path)
+    return path
+
+
+def test_loader_applies_duplicate_disposition_and_d_only_read(tmp_path: Path) -> None:
+    """F-696, F-697: duplicates reach the frozen disposition; ``until`` decodes D rows only."""
+    f = _frame(5)
+    with_dup = pd.concat([f, f.iloc[[5]]]).sort_index()
+    _write_file(tmp_path, with_dup)
+    raw = rr.read_raw(tmp_path, "MMM")
+    bars, v = h6.clean(raw, SESSIONS)
+    assert v.duplicate_dates == 1
+    assert np.isnan(bars.close[5])
+    early = rr.read_raw(tmp_path, "MMM", until=date(2016, 6, 30))
+    assert pd.DatetimeIndex(early.index).max() <= pd.Timestamp("2016-06-30")
+    bad = f.assign()
+    _write_file(tmp_path, bad, "EMR")
+    p = rr._path(tmp_path, "EMR")
+    t = pd.read_parquet(p)
+    t["source"] = "fixture"
+    t.to_parquet(p)
+    with pytest.raises(rr.H6FailedError, match="not Alpaca SIP"):
+        rr.read_raw(tmp_path, "EMR")
+
+
+def test_w_gates_report_every_gate_value() -> None:
+    """F-693: W3 baseline, W4 stress mean and W5 remaining mean are reported."""
+    sessions = CAL.sessions_in_range(date(2023, 1, 3), date(2023, 12, 29))
+    view = pd.DataFrame({"session": sessions[:120], "R": 0.2, "R_stress": 0.1, "status": "ok"})
+    out = rr.w_gates(view, np.ones(120), 0.5, sessions)
+    assert out["W3_baseline_mean_R"] == pytest.approx(0.2)
+    assert out["W4_stress_mean_R"] == pytest.approx(0.1)
+    assert out["W5_remaining_mean_R"] == pytest.approx(0.2)
