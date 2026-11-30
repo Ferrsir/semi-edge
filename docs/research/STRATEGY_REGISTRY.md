@@ -211,6 +211,14 @@ Conventions for every entry below:
 
 ## Proposed
 
+### pead_v1: post-earnings drift on U60H, 2023-2026 only
+
+- Spec `docs/specifications/pead_v1.md` (#221). Long after a positive EPS surprise confirmed by a
+  positive market-adjusted announcement-day return; hold 20 sessions; one test on 2023-01-03 to
+  2026-11-27 (owner: judge strategies on today's market), no development block, rule from the
+  literature. Earnings history from Alpha Vantage `EARNINGS`, fetched after the spec merges.
+- Status: **PROPOSED**.
+
 ### core_exposure_v1: market-exposure baseline for the SIM bot (SPY, QQQ, IWM)
 
 - Spec `docs/specifications/core_exposure_v1.md` (#213). Long each ETF while its close is above
