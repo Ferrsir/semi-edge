@@ -166,10 +166,26 @@ Conventions for every entry below:
 
 ### xtrend_v1: monthly cross-asset trend (ETFs)
 
+- Exception to this registry's data conventions: dividend-adjusted (`adjustment=all`) Alpaca SIP
+  daily bars of 10 ETFs and SHY, so returns include distributions; data to 2026-11-27.
 - Spec `docs/specifications/xtrend_v1.md` (#196, #197), frozen before its data; one rule, one run.
-- 2017-02 to 2026-11: 8.37% a year, Sharpe 0.585 (excess of cash), drawdown -18.9%; 60/40
-  9.15%, Sharpe 0.769, drawdown -20.4%.
-- Status: **FAILED** (G2, G3, G4). Results: `docs/results/xtrend_v1.md`.
+  Command (at `97d839a`): `python -m semiedge.research.run_xtrend --data-dir data --output
+  data/reports/xtrend/run-97d839a`; report SHA-256 `7deb55a9...`.
+- 2017-02 to 2026-11, 118 months, 5 bps per side; drawdowns on month-end equity:
+
+  | | Annual | Sharpe vs cash | Max DD |
+  |---|---|---|---|
+  | xtrend_v1 | 8.37% | 0.585 | -18.9% |
+  | 60/40 (B1) | 9.15% | 0.769 | -20.4% |
+  | SPY (B2) | 14.22% | 0.827 | -23.9% |
+  | Equal weight (B3) | 8.96% | 0.685 | -21.0% |
+  | Cash (SHY) | 1.80% | — | -5.4% |
+
+- Gates: G1 pass, G2 fail, G3 fail (limit -14.4%), G4 fail (10 bps: 8.06%, 0.561, -19.2%),
+  G5 pass (5.85%). Status: **FAILED**.
+- Also reported: annual returns, months held, turnover 5.67 a year, Sharpe difference with 60/40
+  -0.18 (descriptive 90% interval -0.59..+0.31), minimum track record 101 months against 118,
+  account view `5k` 6.35% / default 1.31%. Full detail: `docs/results/xtrend_v1.md`.
 
 ## Proposed
 
