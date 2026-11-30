@@ -165,6 +165,10 @@ def read_raw(data_dir: Path, sym: str, *, until: date | None = None) -> pd.DataF
                 "adjustment": {Adjustment.SPLIT.value}}  # fmt: skip
     if len(frame) and prov != expected:
         raise H6FailedError(f"{sym}: rows are not Alpaca SIP split-adjusted bars")
+    fetched = frame["fetched_at"] if len(frame) else pd.Series(dtype="datetime64[ns, UTC]")
+    aware = isinstance(fetched.dtype, pd.DatetimeTZDtype)
+    if len(frame) and (not aware or fetched.isna().any()):  # F-700: as the store requires
+        raise H6FailedError(f"{sym}: fetch times must be present and timezone-aware")
     return frame
 
 
@@ -318,16 +322,18 @@ def check_holds(holds: Any, dev: dict[str, Any] | None = None) -> None:
     if not isinstance(holds, dict) or set(holds) != {str(h) for h in h6.HOLDS}:
         raise H6FailedError("freeze must list exactly holds 1, 3 and 5")
     for h, r in holds.items():
-        if isinstance(r, dict) and set(r) == {"failed"} and isinstance(r["failed"], str):
-            continue
-        ok = (isinstance(r, dict) and set(r) == {"model_sha256", "threshold"}
-              and isinstance(r["model_sha256"], str) and len(r["model_sha256"]) == 64
-              and r["threshold"] in THRESHOLDS)  # fmt: skip
-        if not ok:
+        failed = isinstance(r, dict) and set(r) == {"failed"} and isinstance(r["failed"], str)
+        alive = (isinstance(r, dict) and set(r) == {"model_sha256", "threshold"}
+                 and isinstance(r["model_sha256"], str) and len(r["model_sha256"]) == 64
+                 and r["threshold"] in THRESHOLDS)  # fmt: skip
+        if not (failed or alive):
             raise H6FailedError(f"hold {h}: malformed freeze entry")
-        if dev is not None:
-            d = dev["holds"][h]
-            if d.get("threshold") != r["threshold"] or d.get("model_sha256") != r["model_sha256"]:
+        if dev is not None:  # F-699: every hold, alive or failed, as in the development report
+            d = dev.get("holds", {}).get(h, {})
+            same = (d.get("failed") == r["failed"] if failed else
+                    "failed" not in d and d.get("threshold") == r["threshold"]
+                    and d.get("model_sha256") == r["model_sha256"])  # fmt: skip
+            if not same:
                 raise H6FailedError(f"hold {h}: freeze differs from the development report")
     if all("failed" in r for r in holds.values()):
         raise H6FailedError("no hold survived development")

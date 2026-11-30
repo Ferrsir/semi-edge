@@ -336,3 +336,27 @@ def test_w_gates_report_every_gate_value() -> None:
     assert out["W3_baseline_mean_R"] == pytest.approx(0.2)
     assert out["W4_stress_mean_R"] == pytest.approx(0.1)
     assert out["W5_remaining_mean_R"] == pytest.approx(0.2)
+
+
+def test_failed_holds_are_reconciled_too() -> None:
+    """F-699: a surviving hold relabelled as failed, or a changed reason, is refused."""
+    dev = {"holds": {"1": GOOD, "3": {"failed": "no threshold"}, "5": GOOD}}
+    relabelled = {"1": GOOD, "3": {"failed": "no threshold"}, "5": {"failed": "x"}}
+    with pytest.raises(rr.H6FailedError, match="hold 5"):
+        rr.check_holds(relabelled, dev)
+    reason = {"1": GOOD, "3": {"failed": "other reason"}, "5": GOOD}
+    with pytest.raises(rr.H6FailedError, match="hold 3"):
+        rr.check_holds(reason, dev)
+    rr.check_holds({"1": GOOD, "3": {"failed": "no threshold"}, "5": GOOD}, dev)
+
+
+@pytest.mark.parametrize("bad", ["not-a-timestamp", None])
+def test_fetch_times_must_be_valid(tmp_path: Path, bad: object) -> None:
+    """F-700: null or naive/non-timestamp fetch times are refused."""
+    _write_file(tmp_path, _frame(6))
+    p = rr._path(tmp_path, "MMM")
+    t = pd.read_parquet(p)
+    t["fetched_at"] = bad
+    t.to_parquet(p)
+    with pytest.raises(rr.H6FailedError, match="fetch times"):
+        rr.read_raw(tmp_path, "MMM")
