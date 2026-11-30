@@ -24,8 +24,8 @@ number of sessions. The holding periods are fixed here, not chosen from results.
   ticker since before 2016 to the author's knowledge; the fetch is the check, and a symbol
   without bars on a needed session follows the missing-data rules below, it is never replaced.
 - The universe is today's survivors, so results are survivorship-biased.
-- SPY daily bars (2016-2026, split-adjusted) have been read by earlier tests; H6 uses SPY only as
-  the market benchmark in its return measure.
+- SPY daily bars (2016-2026, split-adjusted) have been read by earlier tests; H6 uses SPY in two
+  ways: as the market benchmark in its return measure, and as model inputs (features 12 to 14).
 - Earlier daily strategies on other stocks (`swing_v1`, `trend_v1`, `dip_v1`) failed. H6's
   trigger is not one of their rules, and none of their data is used.
 - The owner's question ("does holding longer pay more?") is answered by reporting all three
@@ -64,7 +64,8 @@ HUM CVS MCK AEP EXC XEL SRE ED PSA O EOG VLO.
 
 ## Trigger (long only, decided at the close of `d`)
 
-All of, each input defined: `r_d >= 2 * s_{d-1}` (a two-sigma up day against the previous 60-day
+All of, each input defined, including both `s_{d-1}` and `s_d` (F-631: `s_d` scales the outcome):
+`r_d >= 2 * s_{d-1}` (a two-sigma up day against the previous 60-day
 scale); `C_d > A_50(d)`; `V_d >= 1.5 * MV_d`; and no trigger in the same stock in sessions
 `d-4..d-1`. An undefined input means no trigger that day.
 A trigger exists or not from data up to the close of `d` only; later missing bars never remove
@@ -74,11 +75,13 @@ it, they only make its outcome unscorable (counted).
 
 For each trigger and each hold `h` in {1, 3, 5} sessions, scored as three separate outcomes:
 
-- Entry at the open of session `d+1`, `P = O_{d+1}`. **Unfillable** if the stock's bar on `d+1` is
-  missing.
-- Exit at the close of session `d+h`, `X = C_{d+h}`. **Unscorable (stock)** if any of the stock's
-  bars from `d+1` to `d+h` is missing; **unscorable (benchmark)** if SPY's bar on `d+1` or on
-  `d+h` is missing (F-625). Each reason is counted separately and all count toward W6. No stop
+- Entry at the open of session `d+1`, `P = O_{d+1}`; exit at the close of session `d+h`,
+  `X = C_{d+h}`.
+- Each event gets exactly one status, the first that applies (F-632): **unfillable** if the
+  stock's bar on `d+1` is missing; else **unscorable (stock)** if any of its bars from `d+2` to
+  `d+h` is missing; else **unscorable (benchmark)** if SPY's bar on `d+1` or `d+h` is missing
+  (F-625); else **ok**. W6 counts each event that is not ok exactly once; the three counts are
+  also reported separately. No stop
   and no target: a time exit only (stated limitation: no protection inside the hold).
 - Market-adjusted, cost-adjusted R: `R_h = (ln(X / P) - ln(SPY_X / SPY_P) - 2c) / (s_d * sqrt(h))`,
   with SPY's open of `d+1` and close of `d+h`; `c` = 10 bps per side (decision cost), 20 bps per
@@ -182,6 +185,9 @@ events, by year, by stock and by weekday, V AUC, and the commands and hashes of 
   20-session volume window (F-626); engine review and poisoning, prefix and label-boundary tests
   before D (F-627); per-hold failure branches and the freeze for them (F-628); the empty-feature
   rule stated in full (F-629); cost illustration labelled as such (F-630).
+- 2026-11-30, before any data or statistic, after the re-review (Codex FAIL at `c77e2ce`,
+  F-631..F-633): the trigger also needs `s_d` (F-631); one status per event, counted once in W6
+  (F-632); SPY's two uses disclosed (F-633).
 
 ## If it passes
 
