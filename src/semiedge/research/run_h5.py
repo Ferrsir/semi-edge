@@ -214,12 +214,14 @@ def lower_bound(acc: pd.DataFrame, sessions: list[date]) -> float:
 
 def test_v(data_dir: Path, v_dir: Path, frozen: Path) -> dict[str, Any]:
     dev = json.loads((frozen / "h5_develop.json").read_text(encoding="utf-8"))
-    blob = (frozen / "h5_model.pkl").read_bytes()
-    if hashlib.sha256(blob).hexdigest() != dev["model_sha256"]:
-        raise H5FailedError("frozen model hash does not match the development report")
-    m = pickle.loads(blob)  # noqa: S301 - our own frozen artefact, hash checked above
     thr = float(dev["threshold"])
     ev, inputs = load_events([data_dir, v_dir], D_START, V_END)  # D seeds V's history (spec)
+    # The frozen model is rebuilt from D alone (fixed seed) and must be byte-identical to the
+    # frozen file's hash; nothing is unpickled and nothing is fitted on V.
+    sess = pd.to_datetime(ev["session"])
+    m = fit(ev[sess <= pd.Timestamp(D_END)])
+    if hashlib.sha256(pickle.dumps(m)).hexdigest() != dev["model_sha256"]:
+        raise H5FailedError("the rebuilt model differs from the frozen model hash")
     ev = ev[(ev["session"] >= V_START) & (ev["session"] <= V_END)].reset_index(drop=True)
     sc = score(m, ev)
     sessions = TradingCalendar("XNYS").sessions_in_range(V_START, V_END)

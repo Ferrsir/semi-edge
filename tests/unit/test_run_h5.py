@@ -93,3 +93,14 @@ def test_lower_bound_counts_zero_event_sessions_and_is_seeded() -> None:
     assert a < acc["R"].mean()
     same = _v([0.4] * 30, sessions[:30])
     assert rh.lower_bound(same, sessions) == pytest.approx(0.4)
+
+
+def test_refit_is_byte_identical() -> None:
+    """The V run rebuilds the frozen model from D and compares hashes, so fitting is exact."""
+    import hashlib
+    import pickle
+
+    ev = _events(3000, np.random.default_rng(5))
+    a = hashlib.sha256(pickle.dumps(rh.fit(ev))).hexdigest()
+    b = hashlib.sha256(pickle.dumps(rh.fit(ev.copy()))).hexdigest()
+    assert a == b
