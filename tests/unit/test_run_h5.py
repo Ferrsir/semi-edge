@@ -159,3 +159,61 @@ def test_cache_with_bars_outside_its_block_is_refused(tmp_path: Path) -> None:
     expected["NVDA"] = "0" * 16
     with pytest.raises(rh.H5FailedError, match="NVDA: input"):
         rh.check_cache(tmp_path, expected, rh.V_START, rh.V_END)
+
+
+def _matching_freeze(tmp_path: Path, engine_commit: str) -> Path:
+    frozen = tmp_path / "h5-freeze.json"
+    frozen.write_text(json.dumps({
+        "spec_sha256": rh._sha(rh.SPEC), "uv_lock_sha256": rh._sha(rh.LOCK),
+        "features": list(h5.FEATURES), "d_validation_report_sha256": rh._sha(rh.D_VALIDATION),
+        "threshold": 0.55, "engine_commit": engine_commit,
+    }), encoding="utf-8")  # fmt: skip
+    return frozen
+
+
+def test_changed_engine_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """F-567: a freeze whose engine commit differs from the code in use stops the V test."""
+    monkeypatch.setattr(rh, "FREEZE", _matching_freeze(tmp_path, "0" * 40))
+    monkeypatch.setattr(rh, "committed", lambda path: None)
+    with pytest.raises(rh.H5FailedError, match="engine code differs"):
+        rh.check_freeze()
+
+
+def test_validate_v_reads_nothing_without_a_freeze(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """F-568: the freeze check runs before any V bar is loaded."""
+    calls: list[object] = []
+
+    def no_freeze() -> None:
+        raise rh.H5FailedError("no freeze")
+
+    monkeypatch.setattr(rh, "check_freeze", no_freeze)
+    monkeypatch.setattr(rh, "load_minute_frames", lambda *a, **k: calls.append(a))
+    monkeypatch.setattr("sys.argv", ["run_h5", "validate-v", "--v-data-dir", str(tmp_path)])
+    with pytest.raises(rh.H5FailedError, match="no freeze"):
+        rh.main()
+    assert calls == []
+
+
+def test_report_digest_is_the_file_digest(tmp_path: Path) -> None:
+    """F-570: the printed hash is the hash of the bytes on disk (no newline translation)."""
+    path = tmp_path / "r.json"
+    digest = rh._write(path, {"a": [1, 2], "b": "x"})
+    assert digest == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert b"\r\n" not in path.read_bytes()
+
+
+def test_input_errors_still_write_a_failure_report(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """F-571: a missing development report becomes a written FAILED report."""
+    monkeypatch.setattr(rh, "check_freeze", lambda: {"develop_report_sha256": "0" * 64})
+    out = tmp_path / "out"
+    monkeypatch.setattr("sys.argv", [
+        "run_h5", "test", "--data-dir", str(tmp_path), "--v-data-dir", str(tmp_path),
+        "--develop", str(tmp_path / "missing"), "--output", str(out),
+    ])  # fmt: skip
+    rh.main()
+    report = json.loads((out / "h5_test.json").read_text(encoding="utf-8"))
+    assert report["verdict"].startswith("FAILED (input error): FileNotFoundError")

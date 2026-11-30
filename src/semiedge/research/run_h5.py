@@ -60,6 +60,12 @@ V_VALIDATION = ROOT / "docs/research/evidence/h5-v-validation.md"
 D_VALIDATION = ROOT / _D_VALIDATION
 LOCK = ROOT / "uv.lock"
 SPEC = ROOT / "docs/specifications/h5_ml_filter.md"
+# Code whose behaviour the V test depends on; it must equal the frozen engine commit (F-567).
+ENGINE_PATHS = (
+    "src/semiedge/research/h5.py", "src/semiedge/research/run_h5.py",
+    "src/semiedge/research/minute_validation.py", "src/semiedge/research/run_stage_a.py",
+    "src/semiedge/data", "pyproject.toml", "uv.lock",
+)  # fmt: skip
 
 
 class H5FailedError(RuntimeError):
@@ -168,6 +174,16 @@ def importance(m: Any, test: pd.DataFrame) -> dict[str, float] | None:
 # ------------------------------------------------------------------ events and summaries
 
 
+def input_provenance(data_dirs: list[Path]) -> dict[str, Any]:
+    """Full SHA-256 and fetch time of every input file, per cache directory."""
+    out: dict[str, Any] = {}
+    for i, data_dir in enumerate(data_dirs):
+        loaded = load_minute_frames(data_dir, SYMBOLS, feed=DataFeed.SIP,
+                                    adjustment=Adjustment.SPLIT)  # fmt: skip
+        out[f"cache_{i}"] = {s: {"sha256": v[1], "fetched_at": v[2]} for s, v in loaded.items()}
+    return out
+
+
 def load_events(
     data_dirs: list[Path], start: date, end: date, *, with_outcomes: bool = True
 ) -> tuple[pd.DataFrame, dict[str, h5.Cube]]:
@@ -260,6 +276,7 @@ def choose_threshold(pooled: dict[float, dict[str, Any]]) -> float | None:
 def develop(data_dir: Path, out: Path, report: dict[str, Any]) -> None:
     """Fills ``report`` as it goes, so a failure keeps everything computed before it (F-564)."""
     check_cache(data_dir, report_hashes(D_VALIDATION), D_START, D_END)
+    report["inputs"] = input_provenance([data_dir])
     report["d_validation_report"] = {
         "path": str(D_VALIDATION.relative_to(ROOT)),
         "sha256": _sha(D_VALIDATION),
@@ -305,7 +322,7 @@ def develop(data_dir: Path, out: Path, report: dict[str, Any]) -> None:
 
 def freeze(develop_dir: Path) -> dict[str, Any]:
     """The freeze record (F-526, F-561): written, then committed before V is fetched."""
-    if _git("status", "--porcelain", "--", "src", "pyproject.toml", "uv.lock").stdout.strip():
+    if _git("status", "--porcelain", "--", *ENGINE_PATHS).stdout.strip():
         raise H5FailedError("engine files have uncommitted changes")
     dev_path = develop_dir / "h5_develop.json"
     dev = json.loads(dev_path.read_text(encoding="utf-8"))
@@ -341,6 +358,9 @@ def check_freeze() -> dict[str, Any]:
     bad = [k for k, ok in checks.items() if not ok]
     if bad:
         raise H5FailedError(f"freeze does not match: {', '.join(bad)}")
+    same = _git("diff", "--quiet", str(fr["engine_commit"]), "--", *ENGINE_PATHS)
+    if same.returncode != 0:
+        raise H5FailedError("engine code differs from the frozen engine commit")
     return fr
 
 
@@ -359,6 +379,7 @@ def test_v(data_dir: Path, v_dir: Path, develop_dir: Path, report: dict[str, Any
         raise H5FailedError("the rebuilt model differs from the frozen model hash")
     # 2. V's cache must match its committed validation report (F-562).
     check_cache(v_dir, report_hashes(V_VALIDATION), V_START, V_END)
+    report["inputs"] = input_provenance([data_dir, v_dir])
     report["v_validation_report"] = {
         "path": str(V_VALIDATION.relative_to(ROOT)),
         "sha256": _sha(V_VALIDATION),
@@ -429,9 +450,10 @@ def v_gates(ev: pd.DataFrame, sc: np.ndarray, thr: float, sessions: list[date]) 
 
 
 def _write(path: Path, report: dict[str, Any]) -> str:
-    text = json.dumps(report, indent=1, default=str)
-    path.write_text(text, encoding="utf-8")
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    """Write exact bytes (no newline translation) and return the file's SHA-256 (F-570)."""
+    data = json.dumps(report, indent=1, default=str).encode("utf-8")
+    path.write_bytes(data)
+    return hashlib.sha256(data).hexdigest()
 
 
 def main() -> None:
@@ -456,6 +478,7 @@ def main() -> None:
         sys.stdout.write(f"wrote {FREEZE}; commit it before fetching V\n")
         return
     if args.cmd == "validate-v":
+        check_freeze()  # no V bar is read before the freeze is committed and matches (F-568)
         cal = TradingCalendar("XNYS")
         loaded = load_minute_frames(args.v_data_dir, SYMBOLS, feed=DataFeed.SIP,
                                     adjustment=Adjustment.SPLIT)  # fmt: skip
@@ -476,6 +499,8 @@ def main() -> None:
             test_v(args.data_dir, args.v_data_dir, args.develop, report)
     except H5FailedError as exc:
         report["verdict"] = f"FAILED: {exc}"
+    except (OSError, ValueError, KeyError) as exc:  # missing or malformed inputs (F-571)
+        report["verdict"] = f"FAILED (input error): {type(exc).__name__}: {exc}"
     digest = _write(args.output / name, report)
     brief = {k: v for k, v in report.items() if k in ("verdict", "threshold", "gates")}
     sys.stdout.write(json.dumps({**brief, "report_sha256": digest}, default=str) + "\n")
