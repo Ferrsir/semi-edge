@@ -1,7 +1,7 @@
 # Specification: `pead_v1`, post-earnings drift on 60 large caps in today's market
 
 Status: **PROPOSED 2026-11-30 (#221), before any earnings history has been fetched and before
-any daily bar of 2023-2026 for these stocks has been read.** Every rule below is fixed by the
+any 2023-2026 return of these stocks has been computed or inspected.** Every rule below is fixed by the
 commit that merges this file (ground rule 3). A later change needs a dated change-log entry, a
 reason, and results under both versions.
 
@@ -39,13 +39,43 @@ literature, with no parameter chosen on any data.
 
 ## Data
 
-- Daily bars: the U60H Alpaca SIP split-adjusted daily cache in `data/h6` (fetched with H6,
-  validated in `docs/research/evidence/h6-validation.md`), and SPY from the same cache, for
-  2022-12-01 to 2026-11-27 on the XNYS calendar.
-- Earnings: for each U60H symbol, Alpha Vantage `EARNINGS` `quarterlyEarnings` rows with
-  `reportedDate`, `reportTime`, `reportedEPS` and `estimatedEPS`. The raw responses are stored with
-  their SHA-256 and fetch time, and a validation report is committed **before** any return is
-  computed.
+**Daily bars.** The U60H Alpaca SIP split-adjusted daily cache in `data/h6` (fetched with H6,
+validated in `docs/research/evidence/h6-validation.md`) and SPY from the same cache, for
+2022-12-01 to 2026-11-27 on the XNYS calendar, with H6's validation dispositions (`h6.clean`):
+
+- off-calendar rows are dropped;
+- every row of a duplicated date is dropped;
+- placeholder bars and invalid bars (non-finite or non-positive prices, negative or non-finite
+  volume, or a high/low that does not contain the open and close) are dropped.
+
+A session left without a bar is **missing**. The cache's file hashes must equal those in the H6
+validation report.
+
+**Earnings history.** One Alpha Vantage `EARNINGS` request per U60H symbol.
+
+- **Accepted response:** the first response that is valid JSON, has `symbol` equal to the
+  requested symbol, and has a `quarterlyEarnings` list (possibly empty).
+  - An error, rate-limit or information message, a non-200 status or malformed JSON is a
+    **failed request**. It is retried on a later day.
+  - An accepted response is stored as raw bytes with its SHA-256 and fetch time, and is never
+    re-fetched or replaced.
+  - A valid empty list is a symbol with no events, which is counted. It is not a failure.
+- **Source-unavailable symbols:** those still without an accepted response when the fetch ends.
+  They are listed. If more than 6 (10% of U60H) are unavailable, the test does not run, with a
+  FAILED-input verdict.
+- **Before any return is computed,** an earnings validation report is committed:
+  - per-symbol hashes and fetch times;
+  - row counts;
+  - every exclusion below that needs no price.
+
+  The engine refuses to run unless the files match those hashes.
+- **Rows.**
+  - A row is **malformed** (excluded and counted) if `reportedDate` is not a valid ISO date or
+    `fiscalDateEnding` is missing.
+  - `reportedEPS` and `estimatedEPS` must parse as finite numbers. Anything else, including
+    "None", infinity and NaN, makes the row `no_surprise`.
+- These vendor records are not point-in-time. A pass therefore shows an association with
+  Alpha Vantage's present records, not that the same figures were available at the close of `a`.
 
 ## Events
 
@@ -56,12 +86,19 @@ Each quarterly row with `reportedDate` from 2022-12-01 on is a candidate. Its **
 - `reportTime` = `post-market`: `a` is the first session after `reportedDate`;
 - any other or missing `reportTime`: **excluded** (counted as `no_time`).
 
-An event is in the test if `a` is between 2023-01-03 and 2026-11-27. Duplicate rows for the same
-symbol and `a` are excluded and counted.
+An event is in the test if `a` is between 2023-01-03 and 2026-11-27.
+
+**Duplicates,** checked after the reaction session is mapped and before any EPS check:
+
+- if a symbol has more than one row for the same `fiscalDateEnding`, every one of them is excluded;
+- if more than one remaining row of a symbol maps to the same `a`, every one of them is excluded.
+
+Both are counted. No row survives a collision.
 
 ## Signal (long only, decided at the close of `a`)
 
-With `C` the close, `S` SPY's close, and `a - 1` the session before `a`:
+With `C` the close, `S` SPY's close, and `a - 1` the session before `a`. If the stock or SPY is
+missing at `a - 1` or `a`, the event is **no_reaction**: excluded before the signal and counted.
 
 - **reaction** `EAR = ln(C_a / C_(a-1)) - ln(S_a / S_(a-1))`;
 - **surprise** = `reportedEPS - estimatedEPS`, both numeric (anything else: `no_surprise`,
@@ -74,13 +111,19 @@ With `C` the close, `S` SPY's close, and `a - 1` the session before `a`:
 - **Entry** at the open `O` of session `a + 1`; **exit** at the close of session `a + 20`.
 - **Market-adjusted return** `r = ln(C_(a+20) / O_(a+1)) - ln(S_(a+20) / SO_(a+1)) - 2c`, with
   `SO` SPY's open, and `c` = 10 bps per side (decision) or 20 bps (stress).
-- Also reported, not a gate: the raw return `ln(C_(a+20) / O_(a+1)) - 2c`.
-- **Status, the first that applies:** **incomplete** if session `a + 20` is after 2026-11-27;
-  **unscorable** if any of the needed bars (stock or SPY, sessions `a - 1` to `a + 20`) is missing;
-  else **ok**. Incomplete events are left out and counted.
+- Also reported, not a gate: the stock's own return `ln(C_(a+20) / O_(a+1)) - 2c`.
+- All returns are **price returns** from split-adjusted bars, without dividends, for both the
+  stock and SPY, and are labelled that way in every output.
+- **Status of an event with a defined signal, the first that applies:**
+  - **incomplete** if session `a + 20` is after 2026-11-27;
+  - **unscorable** if the stock or SPY is missing at any session from `a + 1` to `a + 20`;
+  - else **ok**.
+
+  Incomplete events are left out and counted. A signal decided at `a` stays a signal event
+  whatever its status.
 - Every event is scored on its own, and holds may overlap.
 
-## Gates (all on ok events, decision cost unless named)
+## Gates (decision cost unless named; G1 to G6 on ok events)
 
 - **G1:** at least 150 ok signal events.
 - **G2:** mean `r` of signal events above 0, and its one-sided 90% lower bound above 0. The bound
@@ -99,18 +142,36 @@ With `C` the close, `S` SPY's close, and `a - 1` the session before `a`:
   `r` of the remaining signal events is above 0.
 - **G6:** mean `r` of signal events above 0 in at least three of the four calendar years 2023,
   2024, 2025 and 2026 (by reaction session), so the result is not one year's luck.
-- **G7:** at most 5% of signal events are unscorable (incomplete events are left out).
+- **G7:** data coverage:
+  - (a) unscorable signal events are at most 5% of signal events that are not incomplete;
+  - (b) `no_reaction` events are at most 5% of the timed, non-duplicate test events with a valid
+    surprise.
 
 `pead_v1` passes only if G1 to G7 all hold.
 
 ## Also reported (not gates)
 
 - Counts at every exclusion step: `no_time`, `no_surprise`, duplicates, unscorable, incomplete.
-- Means, medians and win rates of `r` and the raw return, for signal and all events, overall, by
-  year and by symbol.
-- The signal events' mean `r` at holds of 5, 10 and 60 sessions (descriptive only; the gate is 20).
-- A $5,000 account replay under the `5k` profile, at most 3 positions, entries in order of EAR,
-  descriptive only.
+- Counts of source-unavailable symbols, symbols with no events, malformed rows and
+  `no_reaction` events.
+- Means, medians and win rates of `r` and the stock's own return, for signal and all ok events,
+  overall, by year and by symbol.
+- No other holding period and no account replay. Either would need its own frozen spec.
+
+## Change log
+
+- 2026-11-30, before merge and before any data (Codex pre-data review at 9a3ce01,
+  F-1041..F-1048):
+  - `no_reaction` is a separate category, signal membership is fixed at `a`, and G7's numerators
+    and denominators are defined;
+  - H6's bar dispositions are adopted; EPS values must be finite; source failures,
+    source-unavailable symbols and empty histories are distinguished;
+  - duplicate handling is fixed (every colliding row is removed);
+  - earnings acceptance is first-valid-and-frozen with committed hashes, and a pass is limited to
+    an association with revised vendor records;
+  - the account replay and the extra holding periods are removed;
+  - the exposure claim is narrowed;
+  - price-return labels are required.
 
 ## If it passes / if it fails
 
