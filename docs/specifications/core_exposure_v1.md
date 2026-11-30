@@ -71,8 +71,16 @@ open of `t + 1` at the cap price `L = min(stop + B / q, A / q)`, where `B` is th
 at the first 5-minute bar's open plus slippage only if that slipped price is at or below `L`, at
 full size; otherwise it is not filled, the reason `entry_over_risk_cap` is recorded, and nothing
 is resubmitted that session. A gap up therefore skips the entry instead of breaching the budget.
-**Prerequisite:** the SIM gateway accepts market and OCO orders only today, so this limit-on-open
-entry needs its own gateway change and review before the SIM loop can run this rule.
+**Prerequisite (gateway change, its own PR and review before the SIM loop runs this rule):** the
+SIM gateway accepts market and OCO orders only today, and it accepts a buy only for a symbol whose
+price it has already seen in a bar. The change must add:
+
+- the limit-on-open entry above, filled or left unfilled on the session's first 5-minute bar;
+- a buying-power reservation for a limit entry at `q * L` (the most it can cost before slippage),
+  checked again at the fill as today;
+- no dependence on an earlier bar: a limit entry is accepted before the session's first bar
+  even when the gateway has seen no price for the symbol (a cold start or a restart), because its
+  limit price bounds its cost. The first bar is still the fill bar and is not consumed early.
 
 ## Protection and exits
 
@@ -99,10 +107,13 @@ entry needs its own gateway change and review before the SIM loop can run this r
    cash).
 2. Reconcile: re-read orders, fills and positions from the gateway and record every expiry and
    fill. Local state that disagrees with the gateway raises a RECONCILIATION halt and alert.
-3. Trend exits: for each position marked at the close, if any order for it is still working,
-   cancel it, confirm the cancel and re-read the position; then submit the market sell.
-4. Protection: place the OCO, with the stop and target from the close, for every other open
-   position.
+3. Exits: every **unfinished exit intent** is submitted again before anything else. An exit intent
+   (a trend exit marked at the close, or an `entry_through_level` sale) is stored in the SIM state
+   database when it is created and stays open until its sale fills, across session changes and
+   restarts. For each, if any other order for the position is still working, cancel it, confirm
+   the cancel and re-read the position; then submit the market sell.
+4. Protection: place the OCO, with the stop and target from the close, for every open position
+   that has no open exit intent.
 5. Entries: submit the approved limit-on-open entries.
 
 Recovery: an exit or protective order that is refused, or that cannot be placed because a bar is
@@ -142,6 +153,9 @@ Paper orders need that ledger to pass and an owner decision. Live trading stays 
   prerequisite named; the §6.3 invalid-entry rule applies; the session-start order of work and
   recovery are defined; an undefined ATR on a held position keeps the stop and is recorded;
   `proposed_shares` and `rank` are defined.
+- 2026-11-30, same (Codex re-review at c277bdc, F-966, F-967): unfinished exit intents persist
+  across sessions and restarts and come before protection; the gateway prerequisite covers
+  limit-price reservations and cold starts.
 
 ## Labels
 
