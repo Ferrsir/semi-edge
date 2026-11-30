@@ -7,9 +7,11 @@ later change needs a dated change-log entry, a reason, and results under both ve
 ## Why this test exists
 
 On 2026-11-30 the owner asked whether holding for a few days could earn a larger margin than day
-trading, and asked for it to be tested. Costs argue that it can: a round trip costs about 0.2%,
-which is about a fifth of a typical 60-minute move in these stocks but about 3% of a typical
-5-day move. H6 asks the H5 question over days instead of minutes: a simple daily trigger fires
+trading, and asked for it to be tested. Costs argue that it can: a round trip costs a fixed
+amount (about 0.2% here), while a stock's typical move grows roughly with the square root of the
+holding time, so the same cost is a smaller share of a longer hold's move. (An illustration, not
+a measurement of this universe, whose bars have not been read: for a stock with 2% daily
+volatility, a typical 5-day move is about 4.5%, against about 2% for one day.) H6 asks the H5 question over days instead of minutes: a simple daily trigger fires
 often, a trained model decides which events to take, and each accepted trade is held for a fixed
 number of sessions. The holding periods are fixed here, not chosen from results.
 
@@ -38,10 +40,12 @@ HUM CVS MCK AEP EXC XEL SRE ED PSA O EOG VLO.
 - Alpaca SIP daily bars, split-adjusted (`adjustment=split`), 2015-01-02..2026-11-27, for U60H
   and SPY, fetched into a data directory of their own so no existing cache changes. The fetch
   writes a manifest (source, feed, adjustment, symbol, range, fetch time, rows, file SHA-256).
-- Validation, committed before any statistic: XNYS sessions from `TradingCalendar`; for each
-  symbol, missing sessions, placeholder bars (`semiedge.data.quality.placeholder_mask`, treated
-  as missing), duplicate dates, non-finite or non-positive prices, high below low, open or close
-  outside the range, all counted per symbol.
+- Validation, committed before any statistic, with a fixed disposition for every failure
+  (F-623), each counted per symbol: a row dated off the XNYS calendar is dropped; a date that
+  appears more than once is missing (all its rows); a placeholder bar
+  (`semiedge.data.quality.placeholder_mask`), a non-finite or non-positive open, high, low or
+  close, a non-finite or negative volume, a high below the low, or an open or close outside
+  `[low, high]` makes that session's bar missing. Nothing is repaired or chosen between.
 - A missing session is missing: nothing is forward-filled. Dividends are not in split-adjusted
   bars; returns are price returns, stated as such in every report.
 - **Blocks.** D: 2016-01-04..2022-12-30 (development; 2015 is warm-up history only).
@@ -52,15 +56,17 @@ HUM CVS MCK AEP EXC XEL SRE ED PSA O EOG VLO.
 - `C_d`, `O_d`, `H_d`, `L_d`, `V_d`: the session's close, open, high, low and volume.
 - Daily log return `r_d = ln(C_d / C_{d-1})` when both closes exist.
 - `s_d`: sample standard deviation (ddof 1) of `r_j` for the 60 sessions `d-59..d` when all 61
-  closes exist; else undefined. (It includes session `d`, which is known at the close of `d`.)
+  closes exist and the value is finite and above 0; else undefined (F-624). It includes session
+  `d`, which is known at the close of `d`. SPY's scale is defined the same way.
 - `A_n(d)`: the mean of `C` over sessions `d-n+1..d` when all `n` closes exist.
-- `MV_d`: the median of `V` over sessions `d-20..d-1` when at least 15 exist and the median is
-  above 0.
+- `MV_d`: the median of `V` over sessions `d-20..d-1` when all 20 exist and the median is above
+  0 (the full-window rule, F-626).
 
 ## Trigger (long only, decided at the close of `d`)
 
-All of: `r_d >= 2 * s_{d-1}` (a two-sigma up day against the previous 60-day scale);
-`C_d > A_50(d)`; `V_d >= 1.5 * MV_d`; and no trigger in the same stock in sessions `d-4..d-1`.
+All of, each input defined: `r_d >= 2 * s_{d-1}` (a two-sigma up day against the previous 60-day
+scale); `C_d > A_50(d)`; `V_d >= 1.5 * MV_d`; and no trigger in the same stock in sessions
+`d-4..d-1`. An undefined input means no trigger that day.
 A trigger exists or not from data up to the close of `d` only; later missing bars never remove
 it, they only make its outcome unscorable (counted).
 
@@ -68,10 +74,12 @@ it, they only make its outcome unscorable (counted).
 
 For each trigger and each hold `h` in {1, 3, 5} sessions, scored as three separate outcomes:
 
-- Entry at the open of session `d+1`, `P = O_{d+1}`; unfillable if that bar is missing.
-- Exit at the close of session `d+h`, `X = C_{d+h}`; unscorable if any bar from `d+1` to `d+h` is
-  missing. No stop and no target: a time exit only (stated limitation: no protection inside the
-  hold).
+- Entry at the open of session `d+1`, `P = O_{d+1}`. **Unfillable** if the stock's bar on `d+1` is
+  missing.
+- Exit at the close of session `d+h`, `X = C_{d+h}`. **Unscorable (stock)** if any of the stock's
+  bars from `d+1` to `d+h` is missing; **unscorable (benchmark)** if SPY's bar on `d+1` or on
+  `d+h` is missing (F-625). Each reason is counted separately and all count toward W6. No stop
+  and no target: a time exit only (stated limitation: no protection inside the hold).
 - Market-adjusted, cost-adjusted R: `R_h = (ln(X / P) - ln(SPY_X / SPY_P) - 2c) / (s_d * sqrt(h))`,
   with SPY's open of `d+1` and close of `d+h`; `c` = 10 bps per side (decision cost), 20 bps per
   side (stress). The SPY term removes the market's move, so a positive R means beating the
@@ -99,29 +107,44 @@ For each trigger and each hold `h` in {1, 3, 5} sessions, scored as three separa
 16. Weekday of `d` (0 = Monday .. 4 = Friday).
 
 Every multi-session window requires every bar in it. Features enter the model as float64 in this
-order; NaN is passed through; a feature with no finite value in a training set is passed as 0 for
-that fit (as in H5's change log).
+order and NaN is passed through. A feature with no finite value in a training set is passed as
+the constant 0 in that fit only (the rule of H5's change log, F-629): a constant offers no split,
+so the fitted model never uses that feature, and the values passed at scoring are unchanged and
+have no effect. Each fit reports the features this applied to.
 
 ## Model, development and freeze (one model per hold)
 
 - The model, its fixed settings, the failure rules for small or single-class training sets, the
   scoring column and the NaN handling are those of H5 (`docs/specifications/h5_ml_filter.md`,
   "Model"), with the same pinned scikit-learn.
+- **Label availability (F-621).** For hold `h`, a D event is usable anywhere in development
+  (training, threshold choice, the final model) only if its exit session `d+h` is on or before
+  2022-12-30; events of late 2022 whose exit falls in V are left out of development entirely and
+  counted. V events are those triggered on or after 2023-01-03. Within D, a fold's training set
+  holds only events whose exit session is before the first session of its prediction year.
+- **Engine first (F-627).** Before any D statistic, an independent review of the engine and
+  runner, with a future-poisoning test (changing any bar after the close of `d` changes neither
+  the trigger on `d` nor its features), a prefix test (a run cut at session `d` gives the same
+  triggers and features up to `d`), and a label-boundary test (no event whose exit is after a
+  fold's or block's boundary is in that fold's training set or in development).
 - For each hold separately: walk-forward on D, train on 2016-2018 and predict 2019; train on
-  2016-2019 and predict 2020; 2016-2020 and 2021; 2016-2021 and 2022. A training event's label
-  must be known before the prediction year starts: events whose exit session falls in the
-  prediction year are left out of that fit.
+  2016-2019 and predict 2020; 2016-2020 and 2021; 2016-2021 and 2022.
 - Threshold per hold from {0.50, 0.55, 0.60, 0.65} on the pooled out-of-fold predictions for
   2019-2022: the highest pooled mean `R_h` among thresholds with at least 300 accepted scorable
-  events; ties go lower; if that mean is not above 0, that hold is FAILED in development. If all
-  three holds fail, H6 is FAILED in development and no V statistic is computed. (V's bars come
-  in the same fetch as D's, so they exist; they are not used.)
+  events; ties go lower.
+- **Failure branches (F-628), per hold:** a training set with fewer than 1,000 labeled events or
+  one class, no threshold with 300 accepted events, or a best mean `R_h` not above 0, makes that
+  hold FAILED in development; it gets no final model and no threshold, and is reported as "not
+  tested on V". The other holds continue. If all three fail, H6 is FAILED in development and no V
+  statistic is computed (V's bars come in the same fetch as D's; they exist but are not used).
+  The Bonferroni divisor stays 3 whatever happens.
 - Development report: for every hold, fold and threshold, events, selected, accepted,
   unfillable, unscorable, mean and median `R_h` and win rate at both costs, fold AUC, and the
   permutation importance of the 2022-fold model (as H5).
 - Freeze before any V statistic: one committed record with the engine commit, `uv.lock` hash,
-  feature list, data manifest hashes, development report hash, the three final models' hashes
-  (each trained on all scorable D events of its hold) and thresholds. The V run verifies the
+  feature list, data manifest hashes, development report hash, and for each hold either its final
+  model's hash (trained on all usable scorable D events of that hold) and threshold, or its
+  development failure and reason. The V run verifies the
   record and the engine identity before reading any V bar, rebuilds each model from D and matches
   its hash, and scores every V trigger before any V outcome is computed.
 
@@ -131,10 +154,14 @@ Selected events: V triggers with score at or above that hold's threshold. Accept
 scorable. All means are event-weighted pooled means at the decision cost unless named.
 
 - **W1:** at least 100 accepted events.
-- **W2:** mean `R_h` above 0, and its one-sided lower bound above 0: resample all V sessions
-  with replacement (N draws of N, zero-event sessions included, one common draw for all stocks),
-  pooled mean per draw (0 if no event), 10,000 draws, `numpy.random.default_rng(20261130)`, and
-  the `100 * 0.10 / 3` percentile (Bonferroni over the three holds), linear interpolation.
+- **W2:** mean `R_h` above 0, and its one-sided lower bound above 0 (F-622): each accepted
+  event belongs to its trigger session; a moving-block bootstrap over the `N` V sessions in
+  calendar order with blocks of 10 consecutive sessions (at least twice the longest hold, so
+  overlapping holds stay together), block starts drawn uniformly from the `N - 9` possible
+  starts, `ceil(N / 10)` blocks concatenated and cut to `N` sessions, one common draw for all
+  stocks; the statistic is the pooled mean of the drawn sessions' accepted events (0 if none);
+  10,000 draws with `numpy.random.default_rng(20261130)`; the bound is the `100 * 0.10 / 3`
+  percentile (Bonferroni over the three holds), linear interpolation.
 - **W3:** mean `R_h` of accepted events above the mean of all scorable V triggers.
 - **W4:** mean `R_h` at the stress cost above 0.
 - **W5:** remove the five V sessions with the largest sums of accepted `R_h` (every V session
@@ -145,6 +172,16 @@ scorable. All means are event-weighted pooled means at the decision cost unless 
 H6 passes for a hold that meets W1 to W6. Reported whatever the outcome, for every hold: counts,
 gate values, the lower bound, mean and median R and win rate at both costs for accepted and all
 events, by year, by stock and by weekday, V AUC, and the commands and hashes of every input.
+
+## Change log
+
+- 2026-11-30, before any data or statistic, after the pre-data review (Codex FAIL at `4ff843c`,
+  F-621..F-630): label availability bounded by D's last session everywhere in development
+  (F-621); block bootstrap for overlapping holds (F-622); a disposition for every validation
+  failure (F-623); positive finite scales (F-624); benchmark-missing outcomes (F-625); full
+  20-session volume window (F-626); engine review and poisoning, prefix and label-boundary tests
+  before D (F-627); per-hold failure branches and the freeze for them (F-628); the empty-feature
+  rule stated in full (F-629); cost illustration labelled as such (F-630).
 
 ## If it passes
 
