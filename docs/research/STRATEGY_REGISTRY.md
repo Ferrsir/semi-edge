@@ -164,6 +164,13 @@ Conventions for every entry below:
   `docs/specifications/trend_v1_forward.md`); running it needs an owner decision, and it would be a
   record of a failed rule, not a forward test of a validated one.
 
+### xtrend_v1: monthly cross-asset trend (ETFs)
+
+- Spec `docs/specifications/xtrend_v1.md` (#196, #197), frozen before its data; one rule, one run.
+- 2017-02 to 2026-11: 8.37% a year, Sharpe 0.585 (excess of cash), drawdown -18.9%; 60/40
+  9.15%, Sharpe 0.769, drawdown -20.4%.
+- Status: **FAILED** (G2, G3, G4). Results: `docs/results/xtrend_v1.md`.
+
 ## Proposed
 
 The lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`) adds H1 to H4.
