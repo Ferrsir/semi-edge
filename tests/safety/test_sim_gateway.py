@@ -456,3 +456,122 @@ def test_an_entry_without_a_bar_on_its_fill_bar_expires():
     order = gw.lookup_order(sent.client_order_id)
     assert (order.status, order.filled_qty) == (BrokerOrderStatus.EXPIRED, 0)
     assert gw.get_positions() == ()
+
+
+# ------------------------------------------------------------------ ADR-019 limit-on-open entries
+
+
+def _loo(qty=10, limit=101.0, symbol="NVDA", attempt=1):
+    return OrderRequest(
+        _cid("entry", symbol, attempt), symbol, OrderSide.BUY, qty, "limit", "opg",
+        limit_price=limit,
+    )  # fmt: skip
+
+
+def test_limit_on_open_is_accepted_cold_and_reserves_qty_times_limit():
+    gw, _ = _gw(cash=5000.0)  # no bar seen yet: a market buy would be refused
+    with pytest.raises(OrderRejected, match="no price"):
+        gw.send_order(_buy())
+    gw.send_order(_loo(qty=10, limit=101.0))
+    assert gw.get_account_snapshot().buying_power == pytest.approx(5000 - 1010.0)
+    with pytest.raises(OrderRejected, match="buying power"):
+        gw.send_order(_loo(qty=40, limit=101.0, symbol="AMD"))  # 4,040 > 3,990 left
+
+
+@pytest.mark.parametrize(
+    ("open_", "slip", "fills"),
+    [(100.0, 0.0, True), (101.0, 0.0, True), (101.01, 0.0, False), (100.95, 10.0, False),
+     (100.89, 10.0, True), (90.0, 0.0, True)],
+)  # fmt: skip
+def test_limit_on_open_fills_on_the_opening_bar_only_at_or_below_the_limit(open_, slip, fills):
+    gw, _ = _gw(slip=slip)
+    order = gw.send_order(_loo(qty=10, limit=101.0))
+    gw.on_bar(_k(0), {"NVDA": _bar(open_, max(open_, 102.0), min(open_, 89.0), open_)})
+    view = gw.lookup_order(order.client_order_id)
+    assert view is not None
+    if fills:
+        assert view.status is BrokerOrderStatus.FILLED
+        assert view.filled_qty == 10  # full size, never resized
+        assert view.filled_avg_price == pytest.approx(open_ * (1 + slip / 10_000))
+    else:
+        assert view.status is BrokerOrderStatus.EXPIRED  # entry_over_risk_cap
+        assert gw.get_positions() == ()
+        assert gw.cash == pytest.approx(5000.0)
+    assert gw.get_account_snapshot().buying_power == pytest.approx(gw.cash)  # reservation freed
+
+
+def test_limit_on_open_expires_without_an_opening_bar():
+    gw, _ = _gw()
+    a = gw.send_order(_loo(symbol="NVDA"))
+    b = gw.send_order(_loo(symbol="AMD"))
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0)})  # AMD has no opening bar
+    assert gw.lookup_order(b.client_order_id).status is BrokerOrderStatus.EXPIRED
+    assert gw.lookup_order(a.client_order_id).status is BrokerOrderStatus.FILLED
+    gw2, _ = _gw()
+    c = gw2.send_order(_loo())
+    gw2.on_bar(_k(1), {"NVDA": _bar(100.0)})  # the feed starts after the open
+    assert gw2.lookup_order(c.client_order_id).status is BrokerOrderStatus.EXPIRED
+    assert gw2.get_positions() == ()
+
+
+def test_limit_on_open_after_the_first_bar_is_refused():
+    gw, _ = _gw()
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0)})
+    with pytest.raises(OrderRejected, match="before the session's first bar"):
+        gw.send_order(_loo())
+
+
+def test_limit_on_open_works_after_a_session_change_and_old_ones_expire():
+    gw, _ = _gw()
+    old = gw.send_order(_loo(attempt=1))
+    gw.request_cancel(old.broker_order_id)
+    pending = gw.send_order(_loo(attempt=2))
+    nxt = CAL.next_session(DAY)
+    gw.start_session(nxt)  # an unfilled opg order never carries over
+    assert gw.lookup_order(pending.client_order_id).status is BrokerOrderStatus.EXPIRED
+    assert gw.get_account_snapshot().buying_power == pytest.approx(5000.0)
+
+
+def test_other_limit_orders_are_still_refused():
+    gw, _ = _gw()
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0)})
+    day_limit = OrderRequest(_cid("entry"), "NVDA", OrderSide.BUY, 1, "limit", "day",
+                             limit_price=100.0)  # fmt: skip
+    with pytest.raises(OrderRejected, match="limit-on-open"):
+        gw.send_order(day_limit)
+    gw2, _ = _gw()
+    sell_opg = OrderRequest(_cid("flatten"), "NVDA", OrderSide.SELL, 1, "limit", "opg",
+                            limit_price=100.0)  # fmt: skip
+    with pytest.raises(OrderRejected, match="limit-on-open"):
+        gw2.send_order(sell_opg)
+
+
+def test_a_limit_on_open_fill_is_protected_like_a_market_fill():
+    gw, _ = _gw()
+    gw.send_order(_loo(qty=10, limit=101.0))
+    gw.on_bar(_k(0), {"NVDA": _bar(100.0, 100.5, 99.5, 100.2)})
+    gw.send_order(_oco(stop=99.6))  # live on the entry bar, no gap test, as for market entries
+    assert gw.get_positions() == ()
+
+
+def test_market_and_limit_on_open_buys_fill_in_the_order_they_were_sent():
+    """F-991: a market buy sent first is filled first; the later limit-on-open buy that the cash
+    no longer covers is rejected (and the reverse when the limit-on-open buy is sent first)."""
+    for first_market, filled, rejected in ((True, "NVDA", "AMD"), (False, "AMD", "NVDA")):
+        clock = FrozenClock(_k(1))
+        gw = SimGateway(1000.0, "unrestricted", 0.0, parse_client_order_id, CAL, clock, NS)
+        gw.start_session(DAY)
+        gw.on_bar(_k(77), {"NVDA": _bar(100.0)})  # yesterday's close prices the market buy
+        nxt = CAL.next_session(DAY)
+        gw.start_session(nxt)
+        mkt = OrderRequest(make_client_order_id(NS, "entry", nxt, "NVDA", 1), "NVDA",
+                           OrderSide.BUY, 5, "market", "day")  # fmt: skip
+        loo = OrderRequest(make_client_order_id(NS, "entry", nxt, "AMD", 1), "AMD",
+                           OrderSide.BUY, 5, "limit", "opg", limit_price=100.0)  # fmt: skip
+        for req in (mkt, loo) if first_market else (loo, mkt):
+            gw.send_order(req)
+        opening = CAL.session_open(nxt)
+        gw.on_bar(opening, {"NVDA": _bar(150.0), "AMD": _bar(100.0)})
+        status = {o.symbol: o.status for o in gw.list_orders(status="all", after=None)}
+        assert status[filled] is BrokerOrderStatus.FILLED
+        assert status[rejected] is BrokerOrderStatus.REJECTED

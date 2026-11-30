@@ -23,7 +23,12 @@ in the order they were sent.
 
 The SIM refuses what it cannot simulate faithfully (F-184): it accepts simple market orders and
 OCO protection, both with ``day`` time in force, and expires open ``day`` orders when the next
-session starts. It accepts only client order IDs from its own namespace (F-185), settles sale
+session starts. It also accepts the ADR-019 entry, a **limit-on-open buy** (``limit``, ``opg``),
+sent before the session's first bar: it reserves ``qty * limit_price`` (no earlier price is
+needed, so it works on a cold start) and is decided on the session's opening bar alone. It fills
+at full size at the open plus slippage if that price is at or below the limit, and otherwise
+expires unfilled (``entry_over_risk_cap``); it also expires if the opening bar is missing.
+It accepts only client order IDs from its own namespace (F-185), settles sale
 proceeds once per new session and refuses a repeated-backward or non-session date (F-186), and
 validates every bar before changing any state (F-187).
 """
@@ -80,7 +85,7 @@ class _Order:
     avg_price: float | None = None
     updated_at: datetime | None = None
     live_from_bar: datetime | None = None  # protective sells: the first bar they can fill on
-    reserved: float = 0.0  # buys: qty x last close at acceptance, held until the order is done
+    reserved: float = 0.0  # buys: qty x last close (market) or x limit (limit-on-open), until done
 
 
 @dataclass
@@ -139,7 +144,7 @@ class SimGateway:
             if session < self._current_day:
                 raise ValueError("start_session cannot go back to an earlier session")
             now = self.clock.now()
-            for order in self._live(lambda o: o.ask.time_in_force == "day"):
+            for order in self._live(lambda o: o.ask.time_in_force in ("day", "opg")):
                 order.status = BrokerOrderStatus.EXPIRED
                 order.updated_at = now
         self._current_day = session
@@ -155,8 +160,19 @@ class SimGateway:
             _check_bar(incoming)
         self._bar, self._bars = bar_start, dict(bars)  # F-250: a snapshot, never the caller's
         slip = self.slippage_bps / 10_000.0
+        opening = bar_start == self.calendar.session_open(self._current_day_or_raise())
+        # one loop over simple orders in the order they were sent (F-991): a buy that the cash no
+        # longer covers is rejected, so the sequence decides which of two buys fills
         for order in self._live(lambda o: o.ask.order_class == "simple"):
             bar = bars.get(order.ask.symbol)
+            if _is_limit_on_open(order):
+                limit = order.ask.limit_price
+                if not opening or bar is None or limit is None or not bar.o * (1 + slip) <= limit:
+                    order.status = BrokerOrderStatus.EXPIRED  # decided on the opening bar only
+                    order.updated_at = self.clock.now()
+                else:
+                    self._fill(order, bar.o * (1 + slip), bar_start)
+                continue
             if bar is None:
                 if order.ask.side is OrderSide.BUY:
                     # an entry fills on its first bar or not at all, as the backtests'
@@ -181,7 +197,15 @@ class SimGateway:
         if req.client_order_id in self._orders:
             raise OrderRejected("client_order_id must be unique", duplicate_client_order_id=True)
         reserve = 0.0
-        if req.side is OrderSide.BUY:
+        if req.side is OrderSide.BUY and req.order_type == "limit":
+            assert req.limit_price is not None  # noqa: S101 - OrderRequest guarantees it
+            reserve = req.qty * req.limit_price  # the most it can cost before slippage
+            if reserve > self._buying_power():
+                raise OrderRejected(
+                    "insufficient buying power (pending buys included)",
+                    duplicate_client_order_id=False,
+                )
+        elif req.side is OrderSide.BUY:
             estimate = self._last_close.get(req.symbol)
             if estimate is None:
                 raise OrderRejected("no price for symbol", duplicate_client_order_id=False)
@@ -337,13 +361,28 @@ class SimGateway:
         for level in (req.stop_price, req.limit_price):  # F-271: protection prices are bounded too
             if level is not None and not (math.isfinite(level) and MIN_PRICE <= level <= MAX_PRICE):
                 raise OrderRejected("price is implausible", duplicate_client_order_id=False)
+        if _is_limit_on_open_request(req):
+            if (
+                self._bar is not None
+                and self._bar.astimezone(_NEW_YORK).date() == self._current_day
+            ):
+                raise OrderRejected(
+                    "a limit-on-open entry must be sent before the session's first bar",
+                    duplicate_client_order_id=False,
+                )
+            return
         if req.time_in_force != "day" or (
             req.order_class == "simple" and req.order_type != "market"
         ):
             raise OrderRejected(
-                "SIM supports simple market orders and OCO protection, time in force day",
+                "SIM supports simple market orders, limit-on-open buys and OCO protection",
                 duplicate_client_order_id=False,
             )
+
+    def _current_day_or_raise(self) -> date:
+        if self._current_day is None:  # pragma: no cover - _check_bar_time runs first
+            raise ValueError("start_session must be called before the first bar")
+        return self._current_day
 
     def _live(self, keep: Callable[[_Order], bool]) -> list[_Order]:
         return [o for o in self._orders.values() if o.status in _OPEN and keep(o)]
@@ -447,6 +486,19 @@ class SimGateway:
             submitted_at=order.submitted_at,
             updated_at=order.updated_at or order.submitted_at,
         )
+
+
+def _is_limit_on_open_request(req: OrderRequest) -> bool:
+    return (
+        req.order_class == "simple"
+        and req.side is OrderSide.BUY
+        and req.order_type == "limit"
+        and req.time_in_force == "opg"
+    )
+
+
+def _is_limit_on_open(order: _Order) -> bool:
+    return _is_limit_on_open_request(order.ask)
 
 
 def _check_bar(bar: SimBar) -> None:
