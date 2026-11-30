@@ -200,8 +200,9 @@ def input_provenance(data_dirs: list[Path]) -> dict[str, Any]:
     """Full SHA-256 and fetch time of every input file, per cache directory."""
     out: dict[str, Any] = {}
     for i, data_dir in enumerate(data_dirs):
-        loaded = load_minute_frames(data_dir, SYMBOLS, feed=DataFeed.SIP,
-                                    adjustment=Adjustment.SPLIT)  # fmt: skip
+        with reading(str(data_dir)):
+            loaded = load_minute_frames(data_dir, SYMBOLS, feed=DataFeed.SIP,
+                                        adjustment=Adjustment.SPLIT)  # fmt: skip
         out[f"cache_{i}"] = {s: {"sha256": v[1], "fetched_at": v[2]} for s, v in loaded.items()}
     return out
 

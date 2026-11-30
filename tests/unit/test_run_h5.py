@@ -334,3 +334,17 @@ def test_rebuild_hash_with_an_empty_feature_is_stable() -> None:
     a = hashlib.sha256(pickle.dumps(rh.fit(ev))).hexdigest()
     b = hashlib.sha256(pickle.dumps(rh.fit(ev.copy()))).hexdigest()
     assert a == b
+
+
+@pytest.mark.parametrize("exc", [OSError("disk"), ValueError("bad parquet")])
+def test_provenance_read_errors_are_failed_inputs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, exc: Exception
+) -> None:
+    """F-605: the provenance read is an input boundary too."""
+
+    def unreadable(*args: object, **kwargs: object) -> None:
+        raise exc
+
+    monkeypatch.setattr(rh, "load_minute_frames", unreadable)
+    with pytest.raises(rh.H5FailedError, match="input error reading"):
+        rh.input_provenance([tmp_path])
