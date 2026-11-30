@@ -1,8 +1,9 @@
 # Results: H5, machine-learning filter for intraday semiconductor signals
 
 **Verdict: FAILED in development.** No threshold had 300 accepted events with a mean R above 0, so
-by the spec's rule H5 stops before the validation block. V (2023-01-03..2024-11-12) was never
-fetched and stays unread for later hypotheses.
+by the spec's rule H5 stops before the validation block. V's 1-minute bars (2023-01-03..
+2024-11-12) were never fetched and stay unread for later intraday hypotheses; V's daily bars had
+already been read by earlier daily strategies, so its broad daily outcomes are known.
 
 - Spec: `docs/specifications/h5_ml_filter.md`, frozen at `18baad8`, with the change-log amendment
   merged in #202 (a feature with no value in a training set is left out of that fit).

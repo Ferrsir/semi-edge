@@ -198,7 +198,8 @@ Conventions for every entry below:
 - 9,415 triggers (8,485 scorable). Walk-forward AUC 0.513 / 0.507 / 0.521; unfiltered mean R
   -0.368 (win rate 39.2%); best threshold 0.50: 966 accepted, mean R -0.332.
 - Status: **FAILED in development** (no threshold with 300 accepted events and mean R > 0). V not
-  fetched. Results: `docs/results/h5_ml_filter.md`.
+  fetched; its 1-minute bars stay unread (its daily bars were read earlier). Results:
+  `docs/results/h5_ml_filter.md`.
 
 ## Proposed
 
