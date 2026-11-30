@@ -108,7 +108,7 @@ def test_buy_and_hold_cost_arithmetic() -> None:
     first = xt.month_end_positions(panel.sessions)
     i = next(k for k in first if panel.sessions[k] >= date(2016, 12, 1)) + 1
     spy_open = panel.opens["SPY"].iloc[i]
-    expected = (1 - 0.001) * panel.closes["SPY"].iloc[i:] / spy_open
+    expected = panel.closes["SPY"].iloc[i:] / spy_open / 1.001  # v + 0.001 v = 1
     pd.testing.assert_series_equal(eq, expected, check_names=False, check_freq=False)
 
 
@@ -185,3 +185,97 @@ def test_strong_trend_is_held_and_gates_compute() -> None:
 def test_month_end_positions() -> None:
     s = (date(2017, 1, 30), date(2017, 1, 31), date(2017, 2, 1), date(2017, 2, 28))
     assert xt.month_end_positions(s) == [1]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_costs_are_charged_on_the_notional_actually_traded(seed: int) -> None:
+    """F-452: rotation and drift; v + rate * traded == value, traded measured at the result."""
+    rng = np.random.default_rng(seed)
+    held = list(rng.choice(xt.UNIVERSE, 4, replace=False))
+    current = {s: float(rng.uniform(0.1, 1.0)) for s in held} | {xt.CASH_KEY: 0.05}
+    target_names = list(rng.choice(xt.UNIVERSE, 3, replace=False))
+    target = dict.fromkeys(target_names, 1 / 3)
+    rate = 0.0005
+    v = xt.self_financing_value(current, target, rate)
+    traded = sum(abs(target.get(s, 0.0) * v - current.get(s, 0.0))
+                 for s in (set(target) | set(current)) - {xt.CASH_KEY})  # fmt: skip
+    assert v + rate * traded == pytest.approx(sum(current.values()), rel=1e-12)
+    assert v < sum(current.values())
+
+
+def test_no_trade_costs_nothing() -> None:
+    current = {"SPY": 0.5, "GLD": 0.5}
+    assert xt.self_financing_value(current, {"SPY": 0.5, "GLD": 0.5}, 0.001) == pytest.approx(1.0)
+
+
+def test_first_trade_is_the_first_open_of_february_2017() -> None:
+    """F-451: the registered first decision is the last session of January 2017."""
+    panel = _panel()
+    dec_2016 = max(i for i in xt.month_end_positions(panel.sessions)
+                   if panel.sessions[i] < date(2017, 1, 1))  # fmt: skip
+    with pytest.raises(ValueError, match="fewer than 253"):
+        xt.decide(panel.closes.iloc[: dec_2016 + 1])
+    eq = xt.simulate(panel, xt.decide, cost_bps=5, first_decision=xt.FIRST_DECISION)
+    assert eq.index[0] == pd.Timestamp(date(2017, 2, 1))
+    assert date(2017, 1, 31) == xt.FIRST_DECISION
+
+
+def test_infinite_price_fails_closed() -> None:
+    frames = _frames()
+    frames["EFA"].loc[frames["EFA"].index[10], "close"] = np.inf
+    with pytest.raises(xt.XtrendDataError, match="EFA: non-finite"):
+        xt.build_panel(frames, CAL, start=START, end=END)
+
+
+def test_adjustment_check_rejects_zero_and_small_growth() -> None:
+    idx = pd.date_range("2016-01-04", periods=50, freq="B")
+    zero = {"GLD": pd.Series(0.0, idx), "TLT": pd.Series(1.0, idx)}
+    with pytest.raises(xt.XtrendDataError, match="GLD all"):
+        xt.check_dividend_adjustment(zero, zero)
+    split = {"GLD": pd.Series(10.0, idx), "TLT": pd.Series(100.0, idx)}
+    small = {"GLD": split["GLD"], "TLT": pd.Series(np.linspace(99.0, 100.0, 50), idx)}
+    with pytest.raises(xt.XtrendDataError, match="TLT: dividend adjustment missing"):
+        xt.check_dividend_adjustment(small, split)  # 1% < the frozen 5% threshold
+
+
+def _monthly(returns: list[float]) -> pd.Series:
+    idx = pd.date_range("2017-02-28", periods=len(returns), freq="ME")
+    return pd.Series(np.cumprod(1 + np.array(returns)), index=idx)
+
+
+def test_metric_formulas() -> None:
+    eq = _monthly([0.01] * 24)
+    assert xt.cagr(eq) == pytest.approx(1.01**12 - 1)
+    dd = _monthly([0.10, -0.20, 0.05])
+    assert xt.max_drawdown(dd) == pytest.approx(-0.20)
+    best = _monthly([0.10, 0.08, 0.06, 0.0, 0.0, 0.0])
+    # F-455: the three best months are dropped (as if zero) and the full duration is kept
+    assert xt.cagr_without_best(best) == pytest.approx(0.0)
+    cash = _monthly([0.001] * 6)
+    x = np.array([0.10, 0.08, 0.06, 0.0, 0.0, 0.0]) - 0.001
+    assert xt.sharpe_excess(best, cash) == pytest.approx(x.mean() / x.std(ddof=1) * np.sqrt(12))
+
+
+def test_each_gate_can_fail_alone() -> None:
+    n = 36
+    rng = np.random.default_rng(3)
+    cash = _monthly([0.001] * n)
+    b1 = _monthly(list(0.005 + 0.02 * rng.standard_normal(n)))
+    b2 = _monthly([0.02, -0.30] + [0.03] * (n - 2))  # SPY drawdown -30%
+    good = _monthly(list(0.01 + 0.005 * rng.standard_normal(n)))
+
+    def g(s: pd.Series, s_stress: pd.Series | None = None) -> dict[str, object]:
+        return xt.gates(strategy=s, b1=b1, b2=b2, cash=cash,
+                        strategy_stress=s if s_stress is None else s_stress,
+                        b1_stress=b1, b2_stress=b2, cash_stress=cash)  # fmt: skip
+
+    assert g(good)["passes"] is True
+    deep = _monthly([0.05, -0.25, *(0.02 + 0.005 * rng.standard_normal(n - 2))])
+    r = g(deep)
+    assert r["G3"] is False  # -25% is worse than 60% of -30%
+    assert r["passes"] is False
+    poor = _monthly([0.0005] * n)
+    assert g(poor)["G1"] is False
+    assert g(good, _monthly([0.0] * n))["G4"] is False
+    lucky = _monthly([0.5, 0.4, 0.3] + [-0.02] * (n - 3))
+    assert g(lucky)["G5"] is False

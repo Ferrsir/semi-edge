@@ -28,9 +28,11 @@ beside it.
 
 ## Disclosure
 
-- No bar of any ETF in the universe below has been fetched or read by this project. SPY and QQQ
-  daily bars are in the cache (2016-01-04 onward) and have been used as benchmarks and regime
-  filters in earlier specs; their history as such is not a result of this rule.
+- Of the 11 symbols, only SPY and QQQ have been fetched by this project: their split-adjusted
+  daily bars (2016-01-04 onward) are cached and were read as benchmarks and regime filters in
+  earlier specs. Their dividend-adjusted (`all`) bars have not been fetched. No bar of IWM, EFA,
+  EEM, VNQ, TLT, IEF, GLD, DBC or SHY has been fetched or read. No statistic of this rule has
+  been computed on any of them.
 - The broad history of these asset classes over 2016-2026 is public knowledge (for example, the
   2020 crash and the 2022 fall in both stocks and bonds). The historical run is therefore not
   out-of-sample in the strict sense, and it is labelled **development evidence**. Confirmation is
@@ -52,13 +54,18 @@ beside it.
   - Coverage first: every session of the XNYS calendar in the sample exists for all 11 symbols,
     counted and reported, with zero NaN after alignment. A comparison that silently drops missing
     rows is not a check.
-  - Dividend adjustment check: GLD pays no distribution, so its `all` and `split` closes must agree
-    on every session (counted, reported). For TLT, the `all` series must rise relative to the
-    `split` series over the sample (bond ETFs pay monthly); a flat ratio means the vendor did not
-    adjust, and the run stops.
-- **Sample:** 2016-01-04 (first cached session) to 2026-11-27. The 12-month lookback means the
-  first decision is the last session of December 2016 and the first trade is the first session of
-  January 2017. Evaluation runs January 2017 to November 2026.
+  - Prices must be finite and positive; any other value stops the run.
+  - Dividend adjustment check, with fixed tolerances: GLD pays no distribution, so on every
+    session its `all` and `split` closes must agree to a relative difference of at most 1e-6
+    (float rounding), counted and reported. For TLT, which pays monthly, the ratio of `all` to
+    `split` at the last session divided by the same ratio at the first session must exceed 1.05
+    (about 11 years of distributions at a yield of 2% or more give well over 1.2, so 1.05 only
+    catches a series the vendor did not adjust). Either failure stops the run.
+- **Sample:** 2016-01-04 (first cached session) to 2026-11-27. The rule needs 253 closes, and
+  2016 has only 252 sessions from 2016-01-04, so the first decision is the last session of
+  January 2017 and the first trade is the first open of February 2017 (corrected before any data,
+  F-451). Evaluation runs from that open to the close of 2026-11-27; November 2026 is a partial
+  last month and is included as such.
 
 ## Rule
 
@@ -80,8 +87,12 @@ future-poisoning test (changing any bar after a decision session leaves that dec
 
 ## Costs
 
-Per side, on traded notional: half-spread 2 bps plus slippage 3 bps (decision cost, 5 bps per
-side). Stress cost: 10 bps per side. These are assumptions for liquid ETFs, stated as such; the
+Per side, on the notional actually traded: half-spread 2 bps plus slippage 3 bps (decision cost,
+5 bps per side). Stress cost: 10 bps per side. The portfolio is self-financing: at each
+rebalance the post-trade value `v` solves `v + c * sum_s |w_s v - h_s| = V`, where `V` is the
+value of the holdings `h_s` at the execution open and `c` the per-side cost, so the cost is
+charged on exactly the trades made (F-452). The first purchase is charged once, on the amount
+bought. These are assumptions for liquid ETFs, stated as such; the
 forward ledger records actual quoted spreads at execution to check them.
 
 ## Benchmarks (same data, same execution rule and costs)
@@ -97,33 +108,57 @@ forward ledger records actual quoted spreads at execution to check them.
 - **G2:** Sharpe ratio of monthly returns in excess of SHY at least equal to B1's.
 - **G3:** maximum drawdown (month-end equity) no worse than 60% of B2's maximum drawdown.
 - **G4:** G1 to G3 still hold at the stress cost.
-- **G5:** after removing the strategy's three best months, compound annual return still above
-  SHY's.
+- **G5:** with the strategy's three best monthly returns set to zero (the months stay in the
+  count), compound annual return still above SHY's.
+
+Conventions: monthly returns are month-end to month-end equity, the first month starting from
+the value before the first trade; compound annual return is `prod(1 + r) ** (12 / n) - 1` over
+the `n` monthly returns; Sharpe is the mean over the standard deviation (ddof 1) of monthly
+returns minus SHY's, times `sqrt(12)`; drawdown is measured on month-end equity.
 
 xtrend_v1 **passes development** only if G1 to G5 all hold. Reported whatever the outcome: annual
 returns by calendar year, turnover, months in each asset, Sharpe and drawdown of every benchmark,
-a day-block bootstrap 90% interval for the Sharpe difference with B1 (descriptive), and the
-minimum track record length for the observed Sharpe against the record available. The report
+a 90% percentile interval for the Sharpe difference with B1 from a moving-block bootstrap of
+the paired monthly excess returns (block length 6 months, 10,000 resamples, seed 20261130;
+descriptive), and the minimum track record length for the observed Sharpe against a Sharpe of 0
+at 95% confidence (Bailey and Lopez de Prado, using the skewness and kurtosis of the monthly
+excess returns), set against the months available. The report
 states plainly that about 119 monthly observations cannot distinguish a small Sharpe advantage
 from zero.
 
-**Account-level view (reported, not a gate):** the same run scaled to the current `5k` limits
-(20% gross exposure) and, separately, to the allocation risk profile if the owner approves one.
+**Account-level view (reported, not a gate):** the same run under the `5k` profile (75% gross
+cap and 25% per-position cap, so each one-third slot is held at 25% of equity and the rest stays
+in cash), under the default profile (20% gross), and, if the owner approves one, under the
+allocation risk profile.
 
 ## If it passes: forward SIM ledger
 
 A pass is development evidence only. The confirmation is a frozen forward SIM ledger:
 
 - Frozen version: the engine commit that produced the passing run.
-- Starts with the first month-end after the result is merged; runs for **12 monthly
-  rebalances**, no early stop except a safety halt.
-- Every rebalance is triggered by a scheduled job created in the same PR that starts the ledger
+- Starts at the first month-end decision after the result is merged. It runs for exactly 12
+  holding periods: from the first execution open to the close of the last session of the twelfth
+  calendar month after the first decision. No early stop, except that a data failure under the
+  fail-closed rules above pauses the ledger and the owner decides whether it resumes; a paused
+  ledger cannot pass.
+- Every decision is triggered by a scheduled job created in the same PR that starts the ledger
   (not a reminder in a log), and records the decision, quoted spreads and SIM fills.
-- Pass rule, fixed now: forward return above SHY's over the 12 months, and median quoted
-  half-spread at execution no worse than 2 bps.
+- Quotes: for each order, the last SIP NBBO quote at or before the execution open and no older
+  than 2 seconds, with bid > 0 and ask > bid. A missing or invalid quote is recorded as missing
+  and left out of the median. More than 10% of orders with missing quotes fails the spread check.
+- Pass rule, fixed now: total return over the 12 holding periods above SHY's over the same
+  span, and median quoted half-spread over all orders with a valid quote no worse than 2 bps.
 - Twelve months cannot confirm a Sharpe advantage statistically; the ledger confirms that the
   rule runs as specified, costs what was assumed, and does not lose against cash. Paper orders
   then need the allocation risk profile and the owner's decision.
+
+## Change log
+
+- 2026-11-30, before any data, after the independent review of rules and engine (Codex FAIL at
+  `17a60c5`, F-451..F-458): first decision moved to January 2017 (F-451), self-financing costs
+  (F-452), finite-price checks and fixed adjustment tolerances (F-453, F-454), metric, bootstrap
+  and track-record conventions (F-455), forward ledger endpoint, quotes and pause rule (F-456),
+  precise disclosure and account view (F-457). No result exists under either version.
 
 ## If it fails
 

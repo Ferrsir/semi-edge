@@ -26,7 +26,10 @@ has approved by name, with its own ceilings in `limits.py` that the stock profil
 
 - Long only, no leverage, no short selling, no options, no extended hours (unchanged).
 - Instruments: only the 11 ETFs named in `xtrend_v1.md`.
-- Max position 35% of equity; max gross exposure 100%; max positions 4 (SHY counts).
+- Max position 35% of equity for each risky ETF, checked at each rebalance; between
+  rebalances prices may drift a holding above it, and the next rebalance resets it. SHY is the
+  cash asset and may hold up to 100% (empty slots, and the drawdown halt below). Max gross
+  exposure 100%; max positions 4 (SHY counts).
 - No per-trade stop risk; instead a **portfolio drawdown halt at 20%** from the peak month-end
   equity: on a breach, move everything to SHY at the next open and halt until the owner resets.
 - No daily loss halt for this profile (it trades once a month); the daily reconciliation still

@@ -29,7 +29,11 @@ LOOKBACK = 252
 SLOTS = 3
 START = date(2016, 1, 4)
 END = date(2026, 11, 27)
-EVAL_START = date(2017, 1, 1)
+# F-451: 2016 has only 252 sessions from 2016-01-04, so the first month-end with 253 closes is
+# the last session of January 2017; the first trade is the first open of February 2017.
+FIRST_DECISION = date(2017, 1, 31)
+GLD_MAX_REL_DIFF = 1e-6  # float rounding only: GLD pays no distribution
+TLT_MIN_RATIO_GROWTH = 1.05  # all/split must rise over the sample; TLT pays monthly
 DECISION_COST_BPS = 5.0  # half-spread 2 + slippage 3, per side
 STRESS_COST_BPS = 10.0
 DRAWDOWN_SHARE_OF_SPY = 0.60
@@ -76,8 +80,9 @@ def build_panel(
         if missing.any():
             first = aligned.index[missing.to_numpy()][0].date()
             raise XtrendDataError(f"{sym}: {int(missing.sum())} missing session(s), first {first}")
-        if not ((aligned["open"] > 0) & (aligned["close"] > 0)).all():
-            raise XtrendDataError(f"{sym}: non-positive price")
+        prices = aligned[["open", "close"]].to_numpy(dtype="float64")
+        if not (np.isfinite(prices).all() and (prices > 0).all()):
+            raise XtrendDataError(f"{sym}: non-finite or non-positive price")
         opens[sym], closes[sym] = aligned["open"].astype(float), aligned["close"].astype(float)
         counts[sym] = len(aligned)
     return Panel(sessions, pd.DataFrame(opens), pd.DataFrame(closes)), counts
@@ -90,13 +95,18 @@ def check_dividend_adjustment(
 
     Returns the counted facts; raises when the vendor adjustment is not what the spec assumes.
     """
+    for name, frame in (("all", all_closes), ("split", split_closes)):
+        for sym in ("GLD", "TLT"):
+            values = frame[sym].to_numpy(dtype="float64")
+            if not (len(values) and np.isfinite(values).all() and (values > 0).all()):
+                raise XtrendDataError(f"{sym} {name}: empty, non-finite or non-positive closes")
     out: dict[str, float] = {}
     gld = pd.concat([all_closes["GLD"], split_closes["GLD"]], axis=1, join="outer")
     if gld.isna().any().any():
         raise XtrendDataError("GLD: all/split sessions do not align")
     out["gld_sessions"] = float(len(gld))
     out["gld_max_rel_diff"] = float((gld.iloc[:, 0] / gld.iloc[:, 1] - 1).abs().max())
-    if out["gld_max_rel_diff"] > 1e-6:
+    if not out["gld_max_rel_diff"] <= GLD_MAX_REL_DIFF:
         raise XtrendDataError("GLD: dividend-adjusted closes differ from split-adjusted")
     tlt = pd.concat([all_closes["TLT"], split_closes["TLT"]], axis=1, join="outer")
     if tlt.isna().any().any():
@@ -105,7 +115,7 @@ def check_dividend_adjustment(
     out["tlt_sessions"] = float(len(tlt))
     out["tlt_ratio_last_over_first"] = float(ratio.iloc[-1] / ratio.iloc[0])
     # Back-adjusted series: earlier closes are lowered for later distributions, so all/split rises.
-    if not out["tlt_ratio_last_over_first"] > 1.05:
+    if not out["tlt_ratio_last_over_first"] > TLT_MIN_RATIO_GROWTH:
         raise XtrendDataError("TLT: dividend adjustment missing (all/split ratio flat)")
     return out
 
@@ -132,6 +142,34 @@ def decide(closes_to_now: pd.DataFrame) -> Weights:
 
 
 Rule = Callable[[pd.DataFrame], Weights]
+CASH_KEY = "__uninvested__"
+
+
+def self_financing_value(current: Mapping[str, float], target: Weights, rate: float) -> float:
+    """Post-trade value ``v`` with ``v + rate * sum(|w_s v - c_s|) == sum(c)`` (F-452).
+
+    ``current`` holds the market value of each holding at the execution open (uninvested money
+    under ``CASH_KEY``, which is never a target). Costs are charged on the notional actually
+    traded, so the identity holds exactly. The left side increases strictly in ``v``; solved by
+    bisection on ``[0, sum(c)]``.
+    """
+    total = float(sum(current.values()))
+    if not (math.isfinite(total) and total > 0 and 0 <= rate < 1):
+        raise ValueError("invalid portfolio value or cost rate")
+    names = (set(target) | set(current)) - {CASH_KEY}  # uninvested money is not a trade
+
+    def spent(v: float) -> float:
+        traded = sum(abs(target.get(s, 0.0) * v - current.get(s, 0.0)) for s in names)
+        return v + rate * traded
+
+    lo, hi = 0.0, total
+    for _ in range(200):
+        mid = (lo + hi) / 2
+        if spent(mid) > total:
+            hi = mid
+        else:
+            lo = mid
+    return lo
 
 
 def simulate(
@@ -158,13 +196,9 @@ def simulate(
             target = pending[t]
             if abs(sum(target.values()) - 1.0) > 1e-9 or min(target.values()) < 0:
                 raise ValueError("weights must be non-negative and sum to 1")
-            value = cash + sum(q * opens.iloc[t][s] for s, q in shares.items())
             current = {s: q * opens.iloc[t][s] for s, q in shares.items()}
-            turnover = sum(
-                abs(target.get(s, 0.0) * value - current.get(s, 0.0))
-                for s in set(target) | set(current)
-            )
-            value_after = value - turnover * rate
+            current[CASH_KEY] = cash
+            value_after = self_financing_value(current, target, rate)
             shares = {s: w * value_after / opens.iloc[t][s] for s, w in target.items() if w > 0}
             cash = 0.0
         equity[closes.index[t]] = cash + sum(q * closes.iloc[t][s] for s, q in shares.items())
