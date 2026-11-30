@@ -56,15 +56,18 @@ in the table, 16 events at 0.65 in 2022, is too small to mean anything, and the 
 - An AUC of 0.49 to 0.53 is a coin flip. The 18 features, including the sector-turn inputs
   (SMH, QQQ and the other 15 stocks' recent returns), did not tell the dips that recover from
   the ones that keep falling.
-- The dip trigger itself lost about 0.4 of a risk unit per trade after costs, held to the next
-  session. That is the same loss as H5's up-jumps, which lost 0.37R. Neither a sharp move up nor
-  a sharp move down, in either direction, predicted the next day and a half in these stocks.
+- The dip trigger itself, held up to the next session's close, lost about 0.4 of a risk unit per
+  trade after costs. H5's up-jump trigger, a different setup held for at most 60 minutes, lost
+  0.37R. Each frozen setup failed on its own terms. Neither result shows that sharp moves carry
+  no information over other horizons or with other rules.
 - Permutation importance of the 2022 fold model (descriptive) was at most 0.009 AUC for any
   feature. The largest were SMH's 30-minute return (f12) and the bar's relative volume (f8).
-- About a third of the triggers were unscorable, because every minute of a hold of roughly 1.5
-  sessions had to be present in the data. Those events are excluded from every number above.
-  The spec fixed this rule before the data was read, and nothing suggests the excluded events
-  would change a 0.505 AUC.
+- About a third of the triggers (3,323) were unscorable, because every minute of a hold of
+  roughly 1.5 sessions had to be present in the data. They are counted in the trigger and status
+  counts and in the Selected column, but they are excluded from every AUC, Accepted count, mean R
+  and win rate. Those figures describe scorable events only. The spec fixed this rule before
+  the data was read, but that does not show the missingness is unrelated to outcomes, and these
+  results say nothing about how the excluded events would have performed.
 
 ## Disclosure
 
