@@ -246,7 +246,11 @@ The lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`) adds H1 to H4.
 - Prior exposure: D's 1-minute bars were read by H1 and H5; H5's up-jump results were known and
   shaped the design. Two counts on D (no outcomes) chose the intraday trigger over the daily one:
   `docs/research/evidence/h4b-feasibility.md`. V's 1-minute bars are unread.
-- Status: **PROPOSED** (spec in review, no H4b statistic).
+- Development run at `8307d24` (#217): 10,317 triggers, 5,610 scorable out-of-fold; pooled
+  out-of-fold AUC 0.505 (folds 0.489 / 0.500 / 0.525); best pooled mean R -0.112 (73 events at
+  0.65), -0.365 at 0.50; unfiltered mean R -0.394.
+- Status: **FAILED in development** (D1 and D2). V not fetched. Results:
+  `docs/results/h4b_ml_dip.md`.
 
 H2 to H4 remain `PROPOSED`. H2 can now be confirmed only on forward data (its spec was not
 committed before the Stage A report was opened). H3 and H4 can still be confirmed on V if their specs are committed first:
