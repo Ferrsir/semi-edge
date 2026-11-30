@@ -22,10 +22,11 @@ stock, and the three highest-scored stocks are bought and held for a fixed numbe
   436 labeled events in the first fold). No aggregate of any outcome was computed or inspected,
   and no model was trained. No other statistic of this universe exists.
 - H6b's eligible stock-days include H6's 910 trigger events. Their outcomes were never
-  aggregated or read, so they carry no information into this design.
-- H6b is the second test of the same question on the same universe, after a design failure that
-  measured nothing. Both are in the registry; H6b's own family-wise correction covers its three
-  holds.
+  aggregated or read; only their count and scorability were.
+- H6b is the second test of the same question on the same universe, after a design failure in
+  which no model was trained and no performance aggregate was computed. It is an adaptive
+  redesign: H6's event frequency and scorability counts informed it (F-763). Both are in the
+  registry; H6b's own family-wise correction covers its three holds.
 - Survivorship bias applies (today's 60 large caps). Returns are price returns.
 
 ## Stock-days (replacing H6's trigger)
@@ -38,8 +39,9 @@ of H6 triggers on `d`). Nothing else filters a stock-day.
 ## Outcomes, R and labels
 
 Exactly H6's, for each hold `h` in {1, 3, 5}: entry at the open of `d+1`, exit at the close of
-`d+h`, one status per stock-day in H6's precedence (unfillable, unscorable stock, unscorable
-benchmark, incomplete, ok), market-adjusted and cost-adjusted `R_h` in units of `s_d * sqrt(h)`,
+`d+h`, one status per stock-day, the first that applies in this order (F-761, as H6's reviewed
+engine): **incomplete** (the exit session `d+h` is after the last fetched session), unfillable,
+unscorable stock, unscorable benchmark, ok; market-adjusted and cost-adjusted `R_h` in units of `s_d * sqrt(h)`,
 decision cost 10 bps and stress cost 20 bps per side, label `y_h = 1` if `R_h > 0`. Every
 stock-day is scored on its own; holds may overlap.
 
@@ -97,10 +99,14 @@ hashes.
 
 ## Account view (reported, not a gate)
 
-For a hold that passes: an equal-weight portfolio that buys the selected stocks at each `d+1` open
-in equal dollar amounts and holds each for `h` sessions, sized to the `5k` profile (at most 25%
-per position, 75% gross), with the decision cost; its compound annual return and maximum
-drawdown on V, next to SPY's over the same span.
+For a hold that passes (F-762): each accepted V stock-day buys, at the open of `d+1`, a position
+worth `0.25 / h` of the portfolio's value at that open (marked at the opens), pays the decision
+cost on entry and exit, and is sold at the close of `d+h`. Positions are independent, so the same
+stock can be held in several overlapping positions. At entry this gives at most 3 x h x 0.25/h =
+75% gross exposure and at most h x 0.25/h = 25% in any one stock, the `5k` profile's caps; prices
+may drift positions above that between entry and exit, which is reported. Money not invested
+earns nothing. Reported: compound annual return and maximum drawdown (daily closes) on V, next to
+SPY held over the same span.
 
 ## If it passes / if it fails
 
