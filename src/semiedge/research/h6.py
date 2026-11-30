@@ -159,9 +159,13 @@ def status_and_r(
     return "ok", (stock - market - 2 * cost) / (s_d * math.sqrt(h))
 
 
-def events(bars: Mapping[str, Bars], sessions: list[date], *, with_outcomes: bool = True
-           ) -> pd.DataFrame:  # fmt: skip
-    """Every U60H trigger with its 16 features (and, by default, outcomes for all holds)."""
+def events(bars: Mapping[str, Bars], sessions: list[date], *, with_outcomes: bool = True,
+           every_stock_day: bool = False) -> pd.DataFrame:  # fmt: skip
+    """Every U60H trigger with its 16 features (and, by default, outcomes for all holds).
+
+    With ``every_stock_day`` (H6b), every eligible stock-day instead: both scales defined and a
+    bar on the day. Feature 15 keeps its H6 definition either way.
+    """
     for sym in (*U60H, BENCH):
         if sym not in bars:
             raise ValueError(f"{sym}: no daily bars")
@@ -199,7 +203,11 @@ def events(bars: Mapping[str, Bars], sessions: list[date], *, with_outcomes: boo
                 per_day.astype(float), weekday,
             ])  # fmt: skip
         feats = np.where(np.isfinite(feats), feats, np.nan)
-        for d in np.nonzero(trig[sym])[0]:
+        if every_stock_day:
+            mask = np.isfinite(s_prev) & np.isfinite(s) & ~np.isnan(b.close)
+        else:
+            mask = trig[sym]
+        for d in np.nonzero(mask)[0]:
             row: dict[str, object] = {"symbol": sym, "day": int(d), "session": sessions[d]}
             row.update({f: float(x) for f, x in zip(FEATURES, feats[d], strict=True)})
             rows.append(row)
