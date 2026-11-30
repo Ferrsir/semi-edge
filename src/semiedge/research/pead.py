@@ -78,7 +78,9 @@ def score(
                        price_return=own - 2 * DECISION_COST,
                        price_return_stress=own - 2 * STRESS_COST)  # fmt: skip
         rows.append(row)
-    return pd.DataFrame(rows, columns=list(COLUMNS)), no_reaction
+    frame = pd.DataFrame(rows, columns=list(COLUMNS))
+    frame["signal"] = frame["signal"].astype(bool)
+    return frame, no_reaction
 
 
 def block_lower_bound(sig: pd.DataFrame, sessions: list[date]) -> float:
@@ -107,9 +109,9 @@ def describe(x: pd.Series) -> dict[str, Any]:
 
 def gates(ev: pd.DataFrame, no_reaction: int, test_sessions: list[date]) -> dict[str, Any]:
     """G1..G7 of the spec (decision cost unless named)."""
-    ok = ev[ev["status"] == "ok"]
-    sig_all = ev[ev["signal"]]
-    sig = ok[ok["signal"]]
+    ok = ev[(ev["status"] == "ok").to_numpy(dtype=bool)]
+    sig_all = ev[ev["signal"].to_numpy(dtype=bool)]  # boolean masks even when empty (F-1111)
+    sig = ok[ok["signal"].to_numpy(dtype=bool)]
     mean = float(sig["r"].mean()) if len(sig) else float("nan")
     bound = block_lower_bound(sig, test_sessions) if len(sig) else float("nan")
     by_day = sig.groupby("a")["r"].sum().reindex(test_sessions, fill_value=0.0)
@@ -150,13 +152,14 @@ def report_tables(ev: pd.DataFrame) -> dict[str, Any]:
 
     ``r`` is market-adjusted; ``price_return`` is the stock's own price return (no dividends).
     """
-    ok = ev[ev["status"] == "ok"]
+    ok = ev[(ev["status"] == "ok").to_numpy(dtype=bool)]
     out: dict[str, Any] = {}
-    for name, part in (("signal", ok[ok["signal"]]), ("all", ok)):
+    both = ("r", "price_return")  # F-1113: both returns at every level
+    for name, part in (("signal", ok[ok["signal"].to_numpy(dtype=bool)]), ("all", ok)):
         years = pd.to_datetime(part["a"]).dt.year
         out[name] = {
-            "overall": {k: describe(part[k]) for k in ("r", "price_return")},
-            "by_year": {str(y): describe(g["r"]) for y, g in part.groupby(years)},
-            "by_symbol": {s: describe(g["r"]) for s, g in part.groupby("symbol")},
+            "overall": {k: describe(part[k]) for k in both},
+            "by_year": {str(y): {k: describe(g[k]) for k in both} for y, g in part.groupby(years)},
+            "by_symbol": {s: {k: describe(g[k]) for k in both} for s, g in part.groupby("symbol")},
         }
     return out

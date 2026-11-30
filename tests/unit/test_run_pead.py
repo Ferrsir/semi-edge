@@ -11,61 +11,104 @@ import pytest
 from semiedge.research import earnings_history as eh
 from semiedge.research import run_pead as rp
 
-SYM = rp.h6.U60H[0]
-
-
-def _store(tmp: Path, body: bytes) -> Path:
-    store = tmp / "earnings"
-    store.mkdir()
-    (store / f"{SYM}.json").write_bytes(body)
-    digest = hashlib.sha256(body).hexdigest()
-    (store / eh.MANIFEST).write_text(json.dumps({SYM: {"sha256": digest, "fetched_at": "x"}}))
-    return store
-
-
-def _report(tmp: Path, digest: str, may_run: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    report = tmp / "report.md"
-    report.write_text(
-        f"| {SYM} | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | t | `{digest}` |\n\n"
-        f"Test may run: {may_run} (acquisition ended and at most 6 unavailable).\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(rp.eh, "REPORT", report)
-    monkeypatch.setattr(rp, "committed", lambda path: None)
-
-
+U60H = rp.h6.U60H
+SYM = U60H[0]
 BODY = json.dumps({"symbol": SYM, "quarterlyEarnings": [
     {"fiscalDateEnding": "2024-03-31", "reportedDate": "2024-05-01", "reportTime": "post-market",
      "reportedEPS": "1.2", "estimatedEPS": "1.0"}]}).encode()  # fmt: skip
 
 
+def _empty(sym: str) -> bytes:
+    return json.dumps({"symbol": sym, "quarterlyEarnings": []}).encode()
+
+
+def _setup(
+    tmp: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    unavailable: tuple[str, ...] = (),
+    may_run: str = "yes",
+    drop_from_report: tuple[str, ...] = (),
+    extra_manifest: tuple[str, ...] = (),
+    duplicate: str | None = None,
+) -> Path:
+    """A store and committed-report stand-in covering U60H, with optional defects."""
+    store = tmp / "earnings"
+    store.mkdir()
+    manifest, lines = {}, []
+    for sym in U60H:
+        if sym in unavailable:
+            continue
+        body = BODY if sym == SYM else _empty(sym)
+        (store / f"{sym}.json").write_bytes(body)
+        digest = hashlib.sha256(body).hexdigest()
+        manifest[sym] = {"sha256": digest, "fetched_at": "x"}
+        if sym not in drop_from_report:
+            lines.append(f"| {sym} | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | t | `{digest}` |")
+    for sym in extra_manifest:
+        manifest[sym] = {"sha256": "2" * 64, "fetched_at": "x"}
+    if duplicate:
+        lines.append(lines[0])
+    (store / eh.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+    listed = ", ".join(unavailable) or "none"
+    report = tmp / "report.md"
+    report.write_text(
+        "\n".join(lines) + f"\n\nSource-unavailable symbols ({len(unavailable)}): {listed}\n"
+        f"Test may run: {may_run} (acquisition ended and at most 6 unavailable).\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(rp.eh, "REPORT", report)
+    monkeypatch.setattr(rp, "committed", lambda path: None)
+    return store
+
+
 def test_events_load_when_every_hash_matches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    store = _store(tmp_path, BODY)
-    _report(tmp_path, hashlib.sha256(BODY).hexdigest(), "yes", monkeypatch)
+    store = _setup(tmp_path, monkeypatch, unavailable=U60H[-2:])
     events, counts = rp.load_events(store)
     assert [(e.symbol, str(e.a)) for e in events] == [(SYM, "2024-05-02")]
     assert counts["events"] == 1
-    assert counts["symbols_with_earnings"] == 1
+    assert counts["symbols_accepted"] == 58
+    assert counts["source_unavailable"] == list(U60H[-2:])
+    assert len(counts["symbols_with_empty_history"]) == 57
+    assert SYM not in counts["symbols_with_no_test_events"]
 
 
 def test_the_report_must_allow_the_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    store = _store(tmp_path, BODY)
-    _report(tmp_path, hashlib.sha256(BODY).hexdigest(), "no", monkeypatch)
+    store = _setup(tmp_path, monkeypatch, may_run="no")
     with pytest.raises(rp.PeadFailedError, match="does not allow"):
         rp.load_events(store)
 
 
-def test_a_changed_response_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    store = _store(tmp_path, BODY)
-    _report(tmp_path, "0" * 64, "yes", monkeypatch)
-    with pytest.raises(rp.PeadFailedError, match="differ from the validated"):
+@pytest.mark.parametrize(
+    "defect",
+    [
+        {"unavailable": U60H[-7:]},  # 7 unavailable > 6
+        {"drop_from_report": (U60H[3],)},  # a symbol neither hashed nor unavailable
+        {"duplicate": "yes"},  # a symbol listed twice
+    ],
+)
+def test_report_coverage_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, defect: dict[str, object]
+) -> None:
+    store = _setup(tmp_path, monkeypatch, **defect)  # type: ignore[arg-type]
+    with pytest.raises(rp.PeadFailedError, match="coverage"):
         rp.load_events(store)
-    # the manifest disagreeing with the report is refused too
-    _report(tmp_path, hashlib.sha256(BODY).hexdigest(), "yes", monkeypatch)
-    (store / eh.MANIFEST).write_text(json.dumps({SYM: {"sha256": "1" * 64, "fetched_at": "x"}}))
-    with pytest.raises(rp.PeadFailedError):
+
+
+def test_manifest_and_report_must_name_the_same_symbols(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _setup(tmp_path, monkeypatch, unavailable=(U60H[-1],), extra_manifest=(U60H[-1],))
+    with pytest.raises(rp.PeadFailedError, match="different symbols"):
+        rp.load_events(store)
+
+
+def test_a_changed_response_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _setup(tmp_path, monkeypatch)
+    (store / f"{SYM}.json").write_bytes(_empty(SYM))
+    with pytest.raises(rp.PeadFailedError, match="differ from the validated"):
         rp.load_events(store)
 
 

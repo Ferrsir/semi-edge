@@ -189,7 +189,8 @@ def test_block_bootstrap_matches_a_hand_written_reference() -> None:
     cnts = np.array([(sig["a"] == s).sum() for s in TEST_SESSIONS])
     rng = np.random.default_rng(20261130)
     stats = []
-    for _ in range(pead.DRAWS):
+    assert pead.DRAWS == 10_000
+    for _ in range(10_000):
         starts = rng.integers(0, n - 19, math.ceil(n / 20))
         pick = np.concatenate([np.arange(s, s + 20) for s in starts])[:n]
         c = cnts[pick].sum()
@@ -201,3 +202,52 @@ def test_report_tables_label_both_returns() -> None:
     t = pead.report_tables(_frame([0.02, -0.01], [A, A + timedelta(days=1)]))
     assert set(t["signal"]["overall"]) == {"r", "price_return"}
     assert t["signal"]["overall"]["r"]["n"] == 2
+
+
+def test_empty_populations_fail_cleanly() -> None:
+    """F-1111: no event at all, or every event no_reaction, gives counts and failed gates."""
+    empty, nr = pead.score([], _bars(), SESSIONS)
+    out = pead.gates(empty, nr, TEST_SESSIONS)
+    assert out["gates"]["passes"] is False
+    assert out["signal_ok_events"] == 0
+    assert pead.report_tables(empty)["signal"]["overall"]["r"] == {"n": 0}
+    bars = _bars()
+    bars[SYM].close[IDX[A]] = np.nan
+    gone, nr2 = pead.score([_ev(A)], bars, SESSIONS)
+    assert (len(gone), nr2) == (0, 1)
+    assert pead.gates(gone, nr2, TEST_SESSIONS)["gates"]["G7"] is False
+
+
+def test_incomplete_comes_before_unscorable() -> None:
+    bars = _bars()
+    late = SESSIONS[-10]
+    bars[SYM].close[IDX[late] + 3] = np.nan
+    assert pead.score([_ev(late)], bars, SESSIONS)[0].iloc[0]["status"] == "incomplete"
+
+
+def test_g5_ranks_zero_sessions_and_breaks_ties_by_date() -> None:
+    days = _spread(10)
+    # two positive sessions, the rest negative: zero-sum sessions are removed before losers
+    rs = [1.0, 1.0] + [-0.1] * 8
+    out = pead.gates(_frame(rs, days), 0, TEST_SESSIONS)
+    removed = [date.fromisoformat(d) for d in out["top5_sessions_removed"]]
+    assert removed[:2] == days[:2]
+    assert all(d not in days for d in removed[2:])
+    assert removed[2:] == sorted(removed[2:])  # ties (zero sums) go to the earlier date
+    assert out["mean_r_without_top5"] == pytest.approx(-0.1)
+
+
+def test_g7_thresholds_are_inclusive_at_five_percent() -> None:
+    days = _spread(200)
+    at = _frame([0.02] * 200, days, status=["ok"] * 190 + ["unscorable"] * 10)  # 10 / 200
+    assert pead.gates(at, 0, TEST_SESSIONS)["gates"]["G7"] is True
+    good = _frame([0.02] * 200, days)
+    assert pead.gates(good, 10, TEST_SESSIONS)["no_reaction_share"] == pytest.approx(10 / 210)
+    assert pead.gates(good, 10, TEST_SESSIONS)["gates"]["G7"] is True
+
+
+def test_tables_give_both_returns_by_year_and_symbol() -> None:
+    t = pead.report_tables(_frame([0.02, -0.01], [A, A + timedelta(days=1)]))
+    year = t["all"]["by_year"]["2024"]
+    assert set(year) == {"r", "price_return"}
+    assert set(t["signal"]["by_symbol"][SYM]) == {"r", "price_return"}

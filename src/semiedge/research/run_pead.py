@@ -45,23 +45,49 @@ class PeadFailedError(H5FailedError):
     """A rule of the spec stops the test (as opposed to a programming error)."""
 
 
-def earnings_hashes() -> dict[str, str]:
-    """``symbol -> SHA-256`` from the committed earnings report; it must allow the test."""
+def earnings_hashes() -> tuple[dict[str, str], list[str]]:
+    """``symbol -> SHA-256`` and the source-unavailable list from the committed earnings report.
+
+    Fails closed (F-1112) unless the report allows the test, every report symbol is a U60H
+    symbol listed once, the hashed and unavailable symbols together are exactly U60H with no
+    overlap, and at most ``eh.MAX_UNAVAILABLE`` are unavailable.
+    """
     committed(eh.REPORT)
     with reading(str(eh.REPORT)):
         text = eh.REPORT.read_text(encoding="utf-8")
     if "\nTest may run: yes " not in text:
         raise PeadFailedError("the earnings validation report does not allow the test")
-    return dict(re.findall(r"^\| ([A-Z.\-]+) \|.*`([0-9a-f]{64})` \|\s*$", text, re.M))
+    pairs = re.findall(r"^\| ([A-Z.\-]+) \|.*`([0-9a-f]{64})` \|\s*$", text, re.M)
+    hashes = dict(pairs)
+    found = re.search(r"^Source-unavailable symbols \((\d+)\): (.*)$", text, re.M)
+    if found is None:
+        raise PeadFailedError("the earnings report has no source-unavailable line")
+    listed = found.group(2).strip()
+    unavailable = [] if listed == "none" else [s.strip() for s in listed.split(",")]
+    universe = set(h6.U60H)
+    problems = [
+        len(hashes) != len(pairs),  # a symbol listed twice
+        int(found.group(1)) != len(unavailable),
+        not set(hashes) <= universe or not set(unavailable) <= universe,
+        bool(set(hashes) & set(unavailable)),
+        set(hashes) | set(unavailable) != universe,
+        len(unavailable) > eh.MAX_UNAVAILABLE,
+    ]
+    if any(problems):
+        raise PeadFailedError("the earnings report's symbol coverage is inconsistent")
+    return hashes, unavailable
 
 
-def load_events(earnings: Path) -> tuple[list[eh.Event], dict[str, int]]:
-    expected = earnings_hashes()
+def load_events(earnings: Path) -> tuple[list[eh.Event], dict[str, Any]]:
+    expected, unavailable = earnings_hashes()
     with reading(str(earnings)):
         manifest = eh.load_manifest(earnings)
+    if set(manifest) != set(expected):  # F-1112: the stored responses are exactly the report's
+        raise PeadFailedError("the manifest and the earnings report name different symbols")
     cal = TradingCalendar("XNYS")
-    counts: dict[str, int] = {"malformed": 0}
+    counts: dict[str, Any] = {"malformed": 0}
     events: list[eh.Event] = []
+    empty, without_events = [], []
     for sym in h6.U60H:
         if sym not in expected:
             continue  # source-unavailable, listed in the report
@@ -69,12 +95,21 @@ def load_events(earnings: Path) -> tuple[list[eh.Event], dict[str, int]]:
         with reading(str(path)):
             body = path.read_bytes()
         digest = hashlib.sha256(body).hexdigest()
-        if digest != expected[sym] or digest != manifest.get(sym, {}).get("sha256"):
+        if digest != expected[sym] or digest != manifest[sym].get("sha256"):
             raise PeadFailedError(f"{sym}: stored earnings differ from the validated response")
         rows, malformed = eh.parse_rows(sym, body)
         counts["malformed"] += malformed
-        events.extend(eh.events(rows, cal, counts))
-    counts["symbols_with_earnings"] = len(expected)
+        found = eh.events(rows, cal, counts)
+        if not rows and not malformed:
+            empty.append(sym)
+        if not found:
+            without_events.append(sym)
+        events.extend(found)
+    counts.update(  # F-1114
+        symbols_accepted=len(expected), source_unavailable=unavailable,
+        source_unavailable_count=len(unavailable), symbols_with_empty_history=empty,
+        symbols_with_no_test_events=without_events,
+    )  # fmt: skip
     return events, counts
 
 
@@ -126,7 +161,8 @@ def main() -> None:
         _write(args.output / "pead_test.json", report)
         raise
     digest = _write(args.output / "pead_test.json", report)
-    brief = {k: report.get(k) for k in ("verdict", "gates", "mean_r", "signal_ok_events")}
+    brief = {k: report.get(k) for k in ("verdict", "gates", "mean_r", "signal_ok_events",
+                                        "returns_note")}  # fmt: skip  # F-1115
     sys.stdout.write(json.dumps({**brief, "report_sha256": digest}, default=str) + "\n")
 
 
