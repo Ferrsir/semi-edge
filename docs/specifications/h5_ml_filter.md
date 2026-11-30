@@ -66,7 +66,9 @@ after costs, and more than all of the trigger's events taken without the model?
 
 ## Trigger (long only, causal)
 
-For each stock and each bin `k` whose end time is from 09:45 to 15:00 inclusive (`k >= 2`):
+For each stock and each bin `k` whose end time is at least 09:45 (`k >= 2`) and at most the
+earlier of 15:00 and `close - 10 min` (12:50 on a 13:00 early close), so that the entry minute
+always starts before the last minute ends (F-531):
 
 - the stock's sigma exists for the session, bins `k - 1` and `k` are complete, and
   `r_k >= 2 * sigma`;
@@ -118,13 +120,17 @@ With `sigma` the stock's sigma and `ln` natural log:
    `k`, `M` the median of the same quantity over the sessions among the 20 before `d` in which
    bins `0`..`k` are all complete; NaN if fewer than 10 or `M = 0`.
 10. `5 * (k + 1)`, minutes from the open to the bin's end.
-11. SMH `ln(c_k / c_{k-1})` over SMH's sigma (SMH bins complete).
-12. SMH `ln(c_k / c_{k-6})` over SMH's sigma (NaN when `k < 6`).
-13. QQQ `ln(c_k / c_{k-6})` over QQQ's sigma.
+11. SMH `ln(c_k / c_{k-1})` over SMH's sigma (SMH bins `k-1`, `k` complete).
+12. SMH `ln(c_k / c_{k-6})` over SMH's sigma (every SMH bin `k-6`..`k` complete; NaN when
+   `k < 6`).
+13. QQQ `ln(c_k / c_{k-6})` over QQQ's sigma (every QQQ bin `k-6`..`k` complete; NaN when
+   `k < 6`).
 14. Sector factor over 1 bin: the arithmetic mean of `ln(c_k / c_{k-1})` across the other 15
    stocks with both bins complete, if at least 12 of them qualify, divided by the factor's sigma.
    The factor's bin return series (for its sigma) is the same mean with the same 12-of-15 rule.
-15. The same over 6 bins (`ln(c_k / c_{k-6})`), divided by the factor's sigma (NaN when `k < 6`).
+15. The same over 6 bins: the mean of `ln(c_k / c_{k-6})` across the other 15 stocks whose bins
+   `k-6`..`k` are all complete, if at least 12 qualify, divided by the factor's sigma (NaN when
+   `k < 6`). Every multi-bin window in this spec requires all of its bins (F-532).
 16. `ln(C_{d-1} / C_{d-2}) / s_d`.
 17. Number of triggers in the same stock earlier in the session.
 18. Number of the 16 stocks with a trigger in bin `k` (triggers are found for all stocks first).
@@ -170,8 +176,10 @@ report. V is then fetched, validated and scored once with that model. Nothing is
 
 ## Test on V (once; all gates required)
 
-Accepted events are scorable V trigger events with score at or above the threshold. All means are
-event-weighted pooled means of R.
+Every V trigger event is scored by the model before its outcome is looked at (its features never
+depend on the outcome). **Selected** events are triggers with a score at or above the threshold;
+**accepted** events are selected events that are scorable. All means are event-weighted pooled
+means of R at the decision cost unless a gate names the stress cost.
 
 - **V1:** at least 100 accepted events.
 - **V2:** mean R at the decision cost above 0, and its one-sided 90% lower bound above 0. The
@@ -180,13 +188,15 @@ event-weighted pooled means of R.
   (a session drawn twice counts twice; a draw with no event scores 0), 10,000 draws with
   `numpy.random.default_rng(20261130)`, and take the 10th percentile (`numpy.percentile`, linear
   interpolation).
-- **V3:** mean R of accepted events above the mean R of all scorable V trigger events.
+- **V3:** at the decision cost, mean R of accepted events above the mean R of all scorable V
+  trigger events.
 - **V4:** mean R of accepted events at the stress cost above 0.
-- **V5:** sum R of accepted events per session; remove the five sessions with the largest sums
-  (ties: earlier date first); the pooled mean of the remaining accepted events is above 0 (fails
-  if none remain).
-- **V6:** of all V trigger events, at most 5% are unfillable or unscorable (so missing data cannot
-  quietly remove a large share of outcomes).
+- **V5:** at the decision cost, sum R of accepted events per session; remove the five sessions
+  with the largest sums (ties: earlier date first); the pooled mean R at the decision cost of the
+  remaining accepted events is above 0 (fails if none remain).
+- **V6:** at most 5% of all V trigger events, and at most 5% of the selected events, are
+  unfillable or unscorable, so missing data cannot quietly remove the model's choices (F-533).
+  Selected, accepted, unfillable and unscorable counts are reported.
 
 ## Reporting (whatever the outcome)
 
@@ -220,3 +230,8 @@ and threshold grid are not changed to rescue it.
   and R equations, overlap and missing-minute rules (F-519..F-523); fully specified model
   (F-524); freeze list and engine review before D (F-526); bootstrap and V5 definitions
   (F-527, F-528); disclosure and reporting (F-529, F-530).
+- 2026-11-30, before any data or statistic, after the re-review (Codex FAIL at `5a5a401`,
+  F-531..F-534): trigger window ends at the earlier of 15:00 and `close - 10 min` (F-531); every
+  multi-bin window requires all its bins, including the ETF and sector features (F-532);
+  selected events defined before scorability, and V6 covers them (F-533); V3 and V5 at the
+  decision cost (F-534).
