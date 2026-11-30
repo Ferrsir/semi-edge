@@ -8,6 +8,7 @@ end; outcomes (labels) read later minutes, which is what a label is. Nothing her
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 
@@ -245,11 +246,17 @@ def r_multiple(o: Outcome, u: float, cost: float) -> float:
 # ------------------------------------------------------------------ the event table
 
 
+TriggerRule = Callable[[Cube, Bins, np.ndarray, np.ndarray], np.ndarray]
 EVENT_COLUMNS: tuple[str, ...] = ("symbol", "session", "day", "bin", "u", *FEATURES)
 
 
-def events(cubes: dict[str, Cube], *, with_outcomes: bool = True) -> pd.DataFrame:
+def events(
+    cubes: dict[str, Cube], *, with_outcomes: bool = True, trigger: TriggerRule | None = None
+) -> pd.DataFrame:
     """Every trigger of the 16 stocks with its 18 features (and, by default, its outcome).
+
+    ``trigger`` replaces H5's trigger rule (H4b passes its dip rule); features 17-18 then count
+    that rule's triggers. ``None`` is H5's rule.
 
     The frame always has ``EVENT_COLUMNS`` (plus the outcome columns), even with no trigger.
     """
@@ -273,7 +280,7 @@ def events(cubes: dict[str, Cube], *, with_outcomes: bool = True) -> pd.DataFram
     trig, extra = {}, {}
     for s in STOCKS:
         vwap, hi, lo = vwap_and_extremes(cubes[s])
-        trig[s] = triggers(cubes[s], b[s], sig[s], vwap)
+        trig[s] = (trigger or triggers)(cubes[s], b[s], sig[s], vwap)
         extra[s] = (vwap, hi, lo)
     per_bin_count = np.stack([trig[s] for s in STOCKS]).sum(axis=0)
     rows = []
