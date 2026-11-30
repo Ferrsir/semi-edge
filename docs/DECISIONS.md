@@ -137,6 +137,15 @@ data stay out of SEMI-EDGE (ground rule 6). Candidates may hold overnight or for
 which sets ADR-010's same-day rule aside for those candidates only. Risk limits are unchanged,
 and `config/universe.yaml` is unchanged until a candidate passes.
 
+ADR-020 (2026-11-30, #213): index ETFs have no earnings. After 16 failed hypotheses the owner chose
+to build the bot with a simple market-exposure baseline on index ETFs, in parallel with research,
+and approved this exemption: R16 rejects entries without verified earnings data, and an index fund
+never reports earnings, so for exactly SPY, QQQ and IWM the earnings answer is "verified, none"
+(`semiedge.risk.index_etfs`). Every other symbol still goes to the real earnings calendar, so R16
+stays fail-closed for stocks. No risk limit, ceiling, halt or check of the risk manager changes;
+which symbols a strategy may trade is still passed to the risk manager explicitly. Widening the
+list needs the owner.
+
 ADR-019 (2026-11-29, F-189, F-200): entries are limit-on-open orders at the risk cap
 `stop + budget / qty`, never resized after the fill. An open above the cap (after slippage) leaves
 the entry unfilled with reason `entry_over_risk_cap`. This is the only option that keeps
