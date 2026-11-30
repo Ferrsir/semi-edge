@@ -183,9 +183,14 @@ Conventions for every entry below:
 
 - Gates: G1 pass, G2 fail, G3 fail (limit -14.4%), G4 fail (10 bps: 8.06%, 0.561, -19.2%),
   G5 pass (5.85%). Status: **FAILED**.
-- Also reported: annual returns, months held, turnover 5.67 a year, Sharpe difference with 60/40
-  -0.18 (descriptive 90% interval -0.59..+0.31), minimum track record 101 months against 118,
-  account view `5k` 6.35% / default 1.31%. Full detail: `docs/results/xtrend_v1.md`.
+- Annual returns: 2017 (from Feb) +19.5%, 2018 -10.6%, 2019 +7.8%, 2020 +15.1%, 2021 +17.1%,
+  2022 -9.6%, 2023 +9.3%, 2024 +16.2%, 2025 +26.4%, 2026 (to 27 Nov) -2.1%.
+- Months each symbol was held (of 118, once per month per symbol): QQQ 74, GLD 50, SPY 37,
+  EEM 37, DBC 36, IWM 33, VNQ 25, EFA 22, TLT 17, SHY 10, IEF 5.
+- Turnover 5.67 a year; Sharpe difference with 60/40 -0.18 (descriptive 90% interval
+  -0.59..+0.31); minimum track record 101 months against 118 available.
+- Account view (caps, not exposure held): `5k` 6.35% a year, max DD -14.5%; default 1.31%,
+  max DD -3.0%. Full detail: `docs/results/xtrend_v1.md`.
 
 ## Proposed
 
