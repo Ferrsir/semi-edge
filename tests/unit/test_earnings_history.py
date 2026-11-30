@@ -260,6 +260,29 @@ def test_no_request_before_the_window(tmp_path: Path) -> None:
     assert get.urls == []
 
 
+def test_a_duplicate_field_cannot_hide_an_encoded_key(tmp_path: Path) -> None:
+    """F-1091: a duplicated field is malformed, and every decoded pair is checked."""
+    escaped = f"\\u{ord(KEY[0]):04x}" + KEY[1:]
+    body = ('{"symbol": "MMM", "quarterlyEarnings": [], "debug": "' + escaped
+            + '", "debug": "safe"}').encode()  # fmt: skip
+    assert KEY.encode() not in body
+    assert eh.contains_secret(body, KEY)
+    assert eh.accept(b'{"symbol": "MMM", "quarterlyEarnings": [], "a": 1, "a": 2}', "MMM") == (
+        False, "malformed_json")  # fmt: skip
+    res = _fetch(tmp_path, FakeGet({"MMM": (200, body)}), ("MMM",))
+    assert res.failed == {"MMM": "secret_in_response"}
+    assert not (tmp_path / "MMM.json").exists()
+
+
+def test_the_report_never_approves_without_the_acquisition_record(tmp_path: Path) -> None:
+    """F-1092: full coverage but no schedule record: the test may not run."""
+    _fetch(tmp_path, FakeGet({"MMM": (200, _body("MMM"))}), ("MMM",))
+    assert "Test may run: yes" in eh.report(tmp_path, ("MMM",), "cmd", date(2026, 12, 2))
+    (tmp_path / eh.ACQUISITION).unlink()
+    assert not eh.acquisition_ended(tmp_path, ("MMM",), date(2026, 12, 9))
+    assert "Test may run: no" in eh.report(tmp_path, ("MMM",), "cmd", date(2026, 12, 9))
+
+
 def test_finite_eps_only() -> None:
     assert eh.finite("1.5") == 1.5
     for bad in ("None", "", None, "nan", "inf", "-Infinity", True, "abc", 10**400):

@@ -60,11 +60,30 @@ def u60h() -> tuple[str, ...]:
 # ------------------------------------------------------------------ acceptance
 
 
+class _DuplicateKeyError(ValueError):
+    pass
+
+
+def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [k for k, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise _DuplicateKeyError("duplicate JSON field")
+    return dict(pairs)
+
+
+def strict_json(body: bytes) -> Any:
+    """Decode JSON, refusing duplicate object fields (they could hide a value, F-1091)."""
+    return json.loads(body.decode("utf-8"), object_pairs_hook=_no_duplicates)
+
+
 def accept(body: bytes, symbol: str) -> tuple[bool, str]:
-    """``(True, "ok")`` for an accepted response, else ``(False, reason)`` (spec: Data)."""
+    """``(True, "ok")`` for an accepted response, else ``(False, reason)`` (spec: Data).
+
+    A response with a duplicated JSON field is malformed (F-1091).
+    """
     try:
-        doc = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+        doc = strict_json(body)
+    except (UnicodeDecodeError, ValueError):  # JSONDecodeError and duplicates are ValueErrors
         return False, "malformed_json"
     if not isinstance(doc, dict):
         return False, "malformed_json"
@@ -158,11 +177,17 @@ def window_end(acq: dict[str, Any]) -> date | None:
 
 
 def acquisition_ended(out: Path, symbols: Iterable[str], today: date) -> bool:
-    """Every symbol accepted, or the window has closed (spec: Acquisition schedule)."""
+    """Every symbol accepted, or the window has closed (spec: Acquisition schedule).
+
+    Without a valid acquisition record there is no schedule evidence, so never (F-1092).
+    """
+    acq = load_acquisition(out)
+    if not acq:
+        return False
     manifest = load_manifest(out)
     if all(s in manifest for s in symbols):
         return True
-    end = window_end(load_acquisition(out))
+    end = window_end(acq)
     return end is not None and today > end
 
 
@@ -217,19 +242,16 @@ def contains_secret(body: bytes, key: str) -> bool:
         return False
     if key.encode("utf-8") in body:
         return True
-    try:
-        doc = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    try:  # every decoded pair is kept, duplicates included (F-1091)
+        doc = json.loads(body.decode("utf-8"), object_pairs_hook=lambda pairs: pairs)
+    except (UnicodeDecodeError, ValueError):
         return False
     stack: list[Any] = [doc]
     while stack:
         x = stack.pop()
         if isinstance(x, str) and key in x:
             return True
-        if isinstance(x, dict):
-            stack.extend(x.keys())
-            stack.extend(x.values())
-        elif isinstance(x, list):
+        elif isinstance(x, list | tuple):  # objects decode as lists of (key, value) pairs
             stack.extend(x)
     return False
 
