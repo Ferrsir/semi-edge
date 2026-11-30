@@ -114,3 +114,9 @@ A pass leads, each in its own PR, to a strategy spec under the unchanged `5k` pr
 forward SIM ledger of 120 sessions with its pass rule fixed first, and paper orders only after
 that ledger passes and the owner decides. Live trading stays prohibited. A failure is recorded
 with every number above; nothing is changed to rescue it.
+
+## Change log
+
+- 2026-11-30, before any data statistic, after the pre-data review (Codex FAIL at `5432e5a`,
+  F-761..F-763): incomplete is checked first, as in H6's engine (F-761); the account view's
+  allocation is fixed (F-762); H6b is registered as proposed and the disclosure narrowed (F-763).
