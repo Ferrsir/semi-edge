@@ -40,6 +40,9 @@ dev = [
     "bandit>=1.8",
     "pip-audit>=2.7",
 ]
+research = [
+    "scikit-learn==1.9.1",  # H5 model, pinned by the spec
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/semiedge"]
@@ -83,7 +86,7 @@ init_typed = true
 warn_required_dynamic_aliases = true
 
 [[tool.mypy.overrides]]
-module = ["alpaca.*", "exchange_calendars.*", "pyarrow.*"]
+module = ["alpaca.*", "exchange_calendars.*", "pyarrow.*", "sklearn.*"]
 ignore_missing_imports = true
 
 # ---------------------------------------------------------------- pytest
