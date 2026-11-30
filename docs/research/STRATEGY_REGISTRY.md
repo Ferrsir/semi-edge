@@ -192,6 +192,15 @@ Conventions for every entry below:
 - Account view (caps, not exposure held): `5k` 6.35% a year, max DD -14.5%; default 1.31%,
   max DD -3.0%. Full detail: `docs/results/xtrend_v1.md`.
 
+### H5: machine-learning filter on intraday semiconductor triggers
+
+- Spec `docs/specifications/h5_ml_filter.md` (#199, #200, #201, #202). D = 2019-2022 1-minute bars.
+- 9,415 triggers (8,485 scorable). Walk-forward AUC 0.513 / 0.507 / 0.521; unfiltered mean R
+  -0.368 (win rate 39.2%); best threshold 0.50: 966 accepted, mean R -0.332.
+- Status: **FAILED in development** (no threshold with 300 accepted events and mean R > 0). V not
+  fetched; its 1-minute bars stay unread (its daily bars were read earlier). Results:
+  `docs/results/h5_ml_filter.md`.
+
 ## Proposed
 
 The lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`) adds H1 to H4.
