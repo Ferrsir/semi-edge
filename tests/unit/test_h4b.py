@@ -195,23 +195,39 @@ def test_future_poisoning_changes_no_trigger_or_feature() -> None:
 
     pd.testing.assert_frame_equal(before(again), before(base))
     assert (before(base)["session"] == sessions[22]).any()
+    # F-921: future missingness too. Delete every later minute of every symbol.
+    holes = {s: f[f.index < cut] for s, f in frames.items()}
+    gone = h4b.events(_cubes(holes, sessions), with_outcomes=False)
+    pd.testing.assert_frame_equal(before(gone), before(base))
+    # and a single missing minute later in the same session
+    one = {s: f.copy() for s, f in frames.items()}
+    one["AMD"] = one["AMD"].drop(session_bar_starts(CAL, sessions[22], minutes=1)[300])
+    pd.testing.assert_frame_equal(before(h4b.events(_cubes(one, sessions))), before(base))
 
 
-def test_prefix_run_matches_full_run_except_the_last_session() -> None:
+def test_prefix_run_matches_full_run_through_the_last_session() -> None:
+    """F-922: triggers and features match through the prefix's last session; outcomes match
+    before it, and the last session's events are incomplete in the prefix."""
     sessions, frames = _planted(26)
+    _plant(frames["AVGO"], sessions[23], 20, -0.03)  # a trigger on the prefix's last session
     full = h4b.events(_cubes(frames, sessions))
     short = sessions[:24]
     cut = pd.Timestamp(sessions[24], tz="UTC")
     part = h4b.events(_cubes({s: f[f.index < cut] for s, f in frames.items()}, short))
-    cols = ["symbol", "session", "bin", "exit_session", "status", "R", "R_stress", *h5.FEATURES]
-    # every session before the prefix's last one has its next session in both runs
-    a = part[part["session"] < short[-1]][cols].reset_index(drop=True)
-    b = full[full["session"] < short[-1]][cols].reset_index(drop=True)
+    keys = ["symbol", "session", "bin", "u", *h5.FEATURES]
+    a = part[part["session"] <= short[-1]][keys].reset_index(drop=True)
+    b = full[full["session"] <= short[-1]][keys].reset_index(drop=True)
     pd.testing.assert_frame_equal(a, b)
     last = part[part["session"] == short[-1]]
+    assert ((last["symbol"] == "AVGO") & (last["bin"] == 20)).any()
     assert (last["status"] == "incomplete").all()
     assert last["exit_session"].isna().all()
-    assert len(a) > 0
+    outs = ["symbol", "session", "bin", "exit_session", "status", "R", "R_stress"]
+    pd.testing.assert_frame_equal(
+        part[part["session"] < short[-1]][outs].reset_index(drop=True),
+        full[full["session"] < short[-1]][outs].reset_index(drop=True),
+    )
+    assert (full[full["session"] == short[-1]]["status"] != "incomplete").all()
 
 
 def test_features_first_then_outcomes() -> None:
@@ -330,7 +346,19 @@ def _dev_events(n_per_year: int, informative: bool) -> pd.DataFrame:
                          "bin": 10, "status": "ok", "y": int(y[i]),
                          "R": 0.5 if y[i] else -0.4, "R_stress": 0.4 if y[i] else -0.5,
                          **dict(zip(h5.FEATURES, x[i], strict=True))})  # fmt: skip
-    return pd.DataFrame(rows)
+        # year-boundary events: triggered on the last session, exiting in the next year (F-923)
+        for j in range(BOUNDARY):
+            rows.append({**rows[-1 - j], "session": date(year, 12, 30),
+                         "exit_session": date(year + 1, 1, 2)})  # fmt: skip
+    frame = pd.DataFrame(rows)
+    last = frame["session"] == date(2022, 12, 30)
+    frame.loc[last, "status"] = "incomplete"  # no session after D: label unavailable
+    frame.loc[last, ["R", "R_stress"]] = np.nan
+    frame.loc[last, "exit_session"] = None
+    return frame
+
+
+BOUNDARY = 7
 
 
 @pytest.mark.parametrize(("informative", "passes"), [(True, True), (False, False)])
@@ -342,11 +370,31 @@ def test_development_gates_d1_and_d2(
     monkeypatch.setattr(rh, "report_hashes", lambda *a, **k: {})
     monkeypatch.setattr(rh, "input_provenance", lambda *a, **k: {})
     monkeypatch.setattr(rh, "load_events", lambda *a, **k: (ev.copy(), {}))
+    seen: list[pd.DataFrame] = []
+    real_fit = rh.fit
+
+    def spy(train: pd.DataFrame) -> object:
+        seen.append(train.copy())
+        return real_fit(train)
+
+    monkeypatch.setattr(rh, "fit", spy)
     report: dict[str, object] = {}
     rh.develop(tmp_path, tmp_path, report)
+    # every fold's fit input exits before its prediction year; the boundary events are left out
+    for (_, test_year), train in zip(rh.FOLDS, seen, strict=False):
+        assert all(x < date(test_year, 1, 1) for x in train["exit_session"])
+        assert (train["session"] == date(test_year - 1, 12, 30)).sum() == 0
+    folds = report["folds"]
+    assert isinstance(folds, list)
+    assert [f["train_left_out_by_label_boundary"] for f in folds] == [BOUNDARY] * 3
+    assert report["label_unavailable_in_d"] == BOUNDARY
+    if passes:  # the final model sees all of D, boundary events included, never an incomplete one
+        final = seen[-1]
+        assert len(seen) == len(rh.FOLDS) + 1
+        assert (final["session"] == date(2021, 12, 30)).sum() == BOUNDARY
+        assert final[final["status"] == "ok"]["exit_session"].notna().all()
     gates = report["development_gates"]
     assert isinstance(gates, dict)
     assert gates["D1_auc_at_least_0.55"] is passes
     assert ("threshold" in report) is passes
     assert (tmp_path / rh.MODEL_PKL).exists() is passes
-    assert all(f["train_left_out_by_label_boundary"] == 0 for f in report["folds"])  # type: ignore[union-attr]
