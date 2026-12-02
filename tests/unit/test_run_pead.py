@@ -115,3 +115,50 @@ def test_a_changed_response_is_refused(tmp_path: Path, monkeypatch: pytest.Monke
 def test_engine_paths_exist() -> None:
     for p in rp.ENGINE_PATHS:
         assert (rp.ROOT / p).exists(), p
+
+
+def test_preflight_uses_input_checks_only(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from subprocess import CompletedProcess
+
+    def git(*args: str) -> CompletedProcess[str]:
+        return CompletedProcess(args, 0, "test-head\n" if args[0] == "rev-parse" else "", "")
+
+    store = _setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(rp, "_git", git)
+
+    def check_inputs(path: Path) -> None:
+        assert path == tmp_path
+
+    def forbidden_load(*args: object, **kwargs: object) -> None:
+        pytest.fail("preflight must not decode price bars")
+
+    monkeypatch.setattr(rp, "check_inputs", check_inputs)
+    monkeypatch.setattr(rp, "load", forbidden_load)
+    monkeypatch.setattr(rp.sys, "argv", [
+        "run_pead", "preflight", "--data-dir", str(tmp_path), "--earnings", str(store),
+    ])  # fmt: skip
+    rp.main()
+
+
+def test_preflight_refuses_an_uncommitted_spec(monkeypatch: pytest.MonkeyPatch) -> None:
+    def reject(path: Path) -> None:
+        assert path == rp.SPEC
+        raise rp.H5FailedError("spec has uncommitted changes")
+
+    monkeypatch.setattr(rp, "committed", reject)
+    with pytest.raises(rp.H5FailedError, match="spec has uncommitted changes"):
+        rp.verify_inputs(Path("unused"), Path("unused"), {})
+
+
+@pytest.mark.parametrize("failing_command", ["status", "rev-parse"])
+def test_preflight_refuses_git_failure(
+    monkeypatch: pytest.MonkeyPatch, failing_command: str
+) -> None:
+    from subprocess import CompletedProcess
+
+    def git(*args: str) -> CompletedProcess[str]:
+        return CompletedProcess(args, int(args[0] == failing_command), "", "")
+
+    monkeypatch.setattr(rp, "_git", git)
+    with pytest.raises(rp.PeadFailedError, match="could not verify"):
+        rp.verify_inputs(Path("unused"), Path("unused"), {})

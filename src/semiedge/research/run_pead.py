@@ -9,7 +9,9 @@ Refuses to run unless:
   response matches its hash there and in the manifest;
 - the engine files are committed and unmodified.
 
-It then scores every event and applies G1..G7. One run; the report records the engine commit.
+Use ``preflight --data-dir data/h6 --earnings data/pead/earnings`` to check the
+same input gates without loading OHLC values, scoring returns, or creating a result file.
+The test scores every event and applies G1..G7. Run it once; the report records the engine commit.
 Nothing here trades.
 """
 
@@ -113,13 +115,27 @@ def load_events(earnings: Path) -> tuple[list[eh.Event], dict[str, Any]]:
     return events, counts
 
 
-def run(data_dir: Path, earnings: Path, report: dict[str, Any]) -> None:
-    if _git("status", "--porcelain", "--", *ENGINE_PATHS).stdout.strip():
+def verify_inputs(
+    data_dir: Path, earnings: Path, report: dict[str, Any]
+) -> tuple[list[eh.Event], dict[str, Any]]:
+    """Verify frozen inputs without decoding prices or computing any returns."""
+    committed(SPEC)
+    status = _git("status", "--porcelain", "--", *ENGINE_PATHS)
+    if status.returncode != 0:
+        raise PeadFailedError("could not verify engine files against Git")
+    if status.stdout.strip():
         raise PeadFailedError("engine files have uncommitted changes")
-    report["engine_commit"] = _git("rev-parse", "HEAD").stdout.strip()
+    head = _git("rev-parse", "--verify", "HEAD")
+    if head.returncode != 0 or not head.stdout.strip():
+        raise PeadFailedError("could not verify the engine commit")
+    report["engine_commit"] = head.stdout.strip()
     report["spec_sha256"] = _sha(SPEC)
     check_inputs(data_dir)
-    events, counts = load_events(earnings)
+    return load_events(earnings)
+
+
+def run(data_dir: Path, earnings: Path, report: dict[str, Any]) -> None:
+    events, counts = verify_inputs(data_dir, earnings, report)
     sessions = TradingCalendar("XNYS").sessions_in_range(BARS_FROM, eh.TEST_END)
     bars, facts = load(data_dir, sessions, until=eh.TEST_END)
     report["bar_validation"] = facts
@@ -142,11 +158,21 @@ def run(data_dir: Path, earnings: Path, report: dict[str, Any]) -> None:
 def main() -> None:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
-    t = sub.add_parser("test")
-    t.add_argument("--data-dir", type=Path, required=True)
-    t.add_argument("--earnings", type=Path, required=True)
-    t.add_argument("--output", type=Path, required=True)
+    for name in ("preflight", "test"):
+        cmd = sub.add_parser(name)
+        cmd.add_argument("--data-dir", type=Path, required=True)
+        cmd.add_argument("--earnings", type=Path, required=True)
+        if name == "test":
+            cmd.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
+    if args.cmd == "preflight":
+        provenance: dict[str, Any] = {}
+        try:
+            verify_inputs(args.data_dir, args.earnings, provenance)
+        except H5FailedError as exc:
+            raise SystemExit(f"Preflight blocked: {exc}") from None
+        sys.stdout.write(json.dumps({"status": "inputs verified", **provenance}) + "\n")
+        return
     if args.output.exists():
         raise SystemExit("output directory exists; refusing to overwrite")
     args.output.mkdir(parents=True)
