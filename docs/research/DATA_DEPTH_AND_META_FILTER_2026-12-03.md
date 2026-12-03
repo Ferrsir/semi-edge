@@ -2,8 +2,8 @@
 
 Assessment dated 2026-12-03, issue #234. Prices below are public vendor statements checked on
 this date, not account entitlement checks or purchase commitments. No new vendor is approved
-for SEMI-EDGE ingestion by this memo. Budget has been requested from the owner; until answered,
-the spending recommendation is conditional and no subscription is changed.
+for SEMI-EDGE ingestion by this memo. Owner preference: compare quality first, budget undecided.
+The spending recommendation is conditional and no subscription is changed.
 
 My recommendation is to build a small, frozen collection and test one transparent abstaining
 filter before exploring a large strategy zoo. The filter has to earn its complexity on future
