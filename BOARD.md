@@ -19,9 +19,9 @@ Status: `READY` · `IN PROGRESS (agent)` · `REVIEW` · `DONE` · `BLOCKED (reas
 | T4 | #14 | Signal report + CLI (`scan`, `data fetch/status`, `account`, `config check`) | claude | DONE (PR #50, merged ce2490d) | T1, T2, T3 |
 | T5 | #15 | Event-driven backtest engine: next-open fills, costs, slippage | codex | DONE (PR #75, merged 1d147df; ADR-008 in #80, merged 03ce186; P3s #79) | T1, T2 |
 | T6 | #16 | Performance metrics, SMH/QQQ benchmark comparison | codex | DONE (PR #81, merged 700d90d; Claude PASS c613da9; P3 F-154 → #79) | T5 |
-| T7 | #17 | Walk-forward + parameter sensitivity | claude | READY | T5, T6 |
+| T7 | #17, #234 | Walk-forward, sensitivity and meta-filter research protocol | codex | IN PROGRESS (codex): prospective strategy-collection protocol and data-depth/cost assessment #234 | T5, T6 |
 | T8 | #19 | Deterministic independent risk manager (exposure incl. pending, halts) | claude | DONE (PR #69, merged f79a496; Codex PASS a87d30c) | T2 |
-| T9 | #21, #213 | Paper order lifecycle and baseline SIM bot | claude | IN PROGRESS (claude): gateway #164/#219 and baseline spec #218 merged; persistent OrderManager/daily loop still pending | T3, T8 |
+| T9 | #21, #213, #233 | Paper order lifecycle and baseline SIM bot | claude | IN PROGRESS (codex): frozen baseline signals/replay slice #233; lead retains persistent OrderManager/daily loop | T3, T8 |
 | T10 | #22 | Broker reconciliation + restart recovery | codex | READY | T9 |
 | T11 | #23 | Position management, stop/target, time exits | claude | READY | T9 |
 | T12 | #24 | Exchange-calendar scheduler / trading loop | codex | READY | T9, T10, T11 |
