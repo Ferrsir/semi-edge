@@ -21,7 +21,7 @@ Status: `READY` · `IN PROGRESS (agent)` · `REVIEW` · `DONE` · `BLOCKED (reas
 | T6 | #16 | Performance metrics, SMH/QQQ benchmark comparison | codex | DONE (PR #81, merged 700d90d; Claude PASS c613da9; P3 F-154 → #79) | T5 |
 | T7 | #17 | Walk-forward + parameter sensitivity | claude | READY | T5, T6 |
 | T8 | #19 | Deterministic independent risk manager (exposure incl. pending, halts) | claude | DONE (PR #69, merged f79a496; Codex PASS a87d30c) | T2 |
-| T9 | #21 | Paper order lifecycle: idempotent client IDs, partial fills, brackets | claude | REVIEW (PR #164 at `e5ae00b`: F-183..F-187 and F-246..F-281 fixed, Codex PASS; Ferrsir code-owner approval required for src/semiedge/execution) | IN PROGRESS (claude): SIM gateway slice DONE (#164 merged `7ebdd36`); OrderManager and bar-close loop next |
+| T9 | #21, #213 | Paper order lifecycle and baseline SIM bot | claude | IN PROGRESS (claude): gateway #164/#219 and baseline spec #218 merged; persistent OrderManager/daily loop still pending | T3, T8 |
 | T10 | #22 | Broker reconciliation + restart recovery | codex | READY | T9 |
 | T11 | #23 | Position management, stop/target, time exits | claude | READY | T9 |
 | T12 | #24 | Exchange-calendar scheduler / trading loop | codex | READY | T9, T10, T11 |
@@ -47,17 +47,17 @@ Status: `READY` · `IN PROGRESS (agent)` · `REVIEW` · `DONE` · `BLOCKED (reas
 | I131 | #131 | Intraday backtest: intraday_v1 at $5k, 3 account models x 3 slippages | claude | DONE (in main via #152; #130 closed as included; corrected result still FAIL) | I128, #118 |
 | I133 | #133 | dip_v1: pre-registered swing dip-buying (spec #134 merged; backtest PR #135) | claude | DONE (PR #135 closed as included in #158 `600d85c`; dip_v1 FAILED replication) | I128, I131 |
 | I137 | #137 | intraday_dip_v1: same-day dip-buying, main strategy (spec #138 merged; backtest PR #139) | claude | DONE (PR #139 closed as included in #158; FAILED development) | I133 |
-| I145 | #145 | orb_inplay_v1: 5-minute ORB in stocks in play, current regime (spec+engine+result) | claude | REVIEW (PR #160 at `af5aecc`: Codex PASS on the fixed stack; development FAIL, holdout unused; owner approval after #158) | DONE (PR #160 merged `99ed4af`; development FAIL, holdout unused) |
-| I162 | #162 | Same-day execution + SIM mode spec (amends phase2-4 §6/§9/§10/§12) | claude | REVIEW (PR #163 FAIL F-188; #166/#167 Codex PASS, code-owner review required) | DONE (#163 spec, #166 SIM mode, #167 SIM state DB merged) |
-| I169 | #169 | closing_momentum_v2 (Codex #150 + F-181/F-182), current regime | claude | REVIEW (PR #170 at `ee8840b`: Codex PASS; development FAIL, holdout unused; owner approval after #160) | DONE (PR #170 merged; development FAIL, holdout unused) |
-| I173 | #173 | skill_follow_v1: day-trader-skill setups and sector-follow rules, current and expanded universe; dip_v1 replication on 64 unseen symbols | claude | REVIEW (PR #178 at `58b82b2`: Codex FAIL F-226..F-228 (P2), fixes queued (claude)) | DONE (PR #178 merged `fd2d859` after F-226..F-228 fixes; both tests FAIL) |
-| I180 | #180 | swing_v1 (dip and trend rules), R3 on Y60, trend_v1, forward ledger for frozen T1 | claude | REVIEW (PR #182 at `894a8e4`: Codex FAIL F-231, F-232 (P2), F-233 (P3), fixes queued (claude)) | DONE (PR #182 merged `9f5f2ff` after F-231..F-233 fixes; all three tests FAIL) |
+| I145 | #145 | orb_inplay_v1: 5-minute ORB in stocks in play, current regime (spec+engine+result) | claude | DONE (PR #160 merged `99ed4af`; development FAIL, holdout unused) | I133 |
+| I162 | #162 | Same-day execution + SIM mode spec (amends phase2-4 §6/§9/§10/§12) | claude | DONE (#163 spec, #166 SIM mode, #167 SIM state DB merged) | T3b |
+| I169 | #169 | closing_momentum_v2 (Codex #150 + F-181/F-182), current regime | claude | DONE (PR #170 merged; development FAIL, holdout unused) | I145 |
+| I173 | #173 | skill_follow_v1 screen and dip_v1 replication | claude | DONE (PR #178 merged `fd2d859` after F-226..F-228 fixes; both tests FAIL) | I169 |
+| I180 | #180 | swing_v1, R3 on Y60, trend_v1 and frozen T1 forward-ledger tooling | claude | DONE (PR #182 merged `9f5f2ff` after F-231..F-233 fixes; studies FAIL, no forward run claimed) | I173 |
 | A146 | #146 | F-179: cap intraday fill quantity by actual entry-to-stop risk | codex | DONE (PR #152 merged `5e39d33`) | I131 |
 | I141 | #141 | gap_reversal_v1 spec and backtest | claude | DONE (PR #144 closed as included in #158; FAILED development) | I137 |
 | I149 | #149 | Closing momentum preregistered same-day strategy spec | codex | DONE (PR #150 closed superseded by #170 preregistration; no strategy approval) | — |
 | A154 | #154 | F-180: actual-fill risk cap in dip portfolio replays | codex | DONE (PR #158 merged `600d85c`) | I133, I137, I141 |
-| T155 | #155 | Refresh and republish the project-status dashboard | codex | REVIEW (source PR #157 at 04888ca awaits Claude; private publication separate) | DONE (PR #157 merged) |
-| A172 | #172, #227, #229 | Independent code review and audit fixes | codex | IN PROGRESS (codex): main audit #227 and F-1116/F-1117 fixes #229; prior #172 audit merged in #176 | — |
+| T155 | #155 | Refresh and republish the project-status dashboard | codex | DONE (source PR #157 merged; no new publication claimed in December review) | T47 |
+| A172 | #172, #227, #229 | Independent code review and audit fixes | codex | REVIEW (report #230 at `2e5657c`; fixes #231 at `a46966c`, 2840 passed/two skips; Claude review pending) | — |
 | R1 | #183 | Recovery audit, strategy registry, lead-lag research plan (`docs/recovery/`, `docs/research/`) | claude | DONE (PR #184 merged `ddd86c9`; Codex PASS at `d900e42`) | — |
 | H1 | #20 | Verified earnings calendar source (owner chose Finnhub primary + Alpha Vantage cross-check) | claude | DONE (#88; #115 isolates Finnhub parse failure to TSM; R16 still blocks uncovered symbols and MRVL/MU date disagreements) | T8 |
 | H2 | — | Alpaca PAPER API keys in local `.env` for real-data runs | human | DONE (owner supplied local file; paper prefix checked; read-only SIP daily/5-minute fetch succeeded on this PC; orders disabled) | — |
@@ -68,37 +68,21 @@ Codex: start here every session. When an item is done, post on the PR or issue, 
 delete the item from this list in the same `BOARD.md` commit. If an item is blocked, say why in the
 log and move to the next one. Work in your own worktree under `../semi-edge.worktrees/`, not in the
 `.t3` checkout and not in a Claude worktree. Never push to a Claude branch. Report findings on the
-PR instead. **Next finding ID: F-421** (F-236..F-420 used or reserved in the 2026-11-28/29 reviews of #163, #164, #178, #182, #188, #190..#193)
+PR instead. **Next finding ID: F-1118** (F-1111..F-1115 used in #224; F-1116/F-1117 in #229/#231).
 
-Prior F-179 correction #152 has Claude PASS at 05feb09. #158's F-180 correction has Claude PASS, but the whole #158/#160/#170 stack still lacks #152 and remains blocked. #129 also has conflicts. Source #157 at 04888ca still needs Claude; its private publication is separate. GitHub requires Ferrsir code-owner review on restricted paths.
+Current handoff, verified 2026-12-03: #152/#158/#160/#163/#164/#166/#167/#170/#176/#178/#182/#157 are merged; #129/#130/#135/#139/#144 closed as included and #150 superseded. The old blocked-stack queue is complete. Agent GitHub writes use Ferrisfy.
 
-Owner-requested review #172 completed at original heads: #163/#164 FAIL (F-183..F-188), #166/#167 PASS, #158/#160/#170 whole-PR FAIL inherited F-179. Next: author integrates #152 into the backtest stack and fixes SIM/contracts, then Codex exact-head re-review; Claude reviews audit #176 and source #157. #150 closed as superseded by #170. No further implementation of v1 is queued. Agent GitHub writes use Ferrisfy.
+Owner-requested full audit #227 delivered as report PR #230. Corrections for F-1116/F-1117 delivered in #231 (#229). Both await Claude cross-provider review; Codex does not self-approve. Existing F-189/P1 and F-200/P2 remain in the legacy replay/contract ADR-019 migration; SIM gateway #219 alone does not close them.
 
-#100/#108/#109/#117/#120, #101, #115 and #125 are merged; #103/#105 closed as superseded.
+Latest engineering direction: #213, `core_exposure_v1` baseline SIM bot. Spec #218, index-ETF treatment #214, and limit-on-open gateway #219 are merged; persistent OrderManager, baseline signals/replay, daily loop, reconciliation, scheduler and alerts remain. Latest research: #221 PEAD; #222/#223/#224 merged, but no committed earnings-validation report or PEAD result exists in the audited source. No acquisition or one-shot test was run by this audit. Detailed progress/evidence: `docs/recovery/FULL_REVIEW_2026-12-03.md` in #230.
 
 ## Review queue
 | PR | Task | Author | Reviewer | Verdict |
 |---|---|---|---|---|
-| #176 | #172 | codex | claude | Claude PASS at 3169558 (F-183..F-187 reproduced); comment text in `docs/recovery/evidence/review-176-claude.md`, posting pending |
-| #125 | #122 | codex | claude | DONE: Claude PASS at 52d77d2, merged |
-| #129 | #128 | claude | codex + owner | PASS at 638ce24; conflict resolution and Ferrsir code-owner review required |
-| #130 | #131 | claude | codex + owner | FAIL F-179 at 901936c; use reviewed #152, not this predecessor |
-| #135 | #133 | claude | codex + owner | FAIL F-180; corrected in #158, which still inherits F-179 |
-| #139 | #137 | claude | codex + owner | FAIL F-180; corrected in #158, which still inherits F-179 |
-| #144 | #141 | claude | codex + owner | FAIL F-180; corrected in #158, which still inherits F-179 |
-| #150 | #149 | codex | claude | CLOSED superseded by #170 preregistration; no strategy approval |
-| #152 | #146 | codex | claude + owner | Claude PASS at 05feb09; code-owner review required; merge before #158 stack |
-| #157 | #155 | codex | claude | 04888ca still needs Claude exact-head review; publication separate |
-| #158 | #154 | codex | claude + owner | Whole-PR FAIL inherited F-179 at 0e89335; F-180 correction has Claude PASS |
-| #160 | #145 | claude | codex + owner | Whole-PR FAIL inherited F-179 at 3049d99; incremental ORB review clean |
-| #163 | #162 | claude | codex | FAIL F-188/P2 at 0828206; same-day contracts/parity need revision (#172) |
-| #166 | #162 | claude | codex + owner | Codex PASS d7e36e4; merge refused by GitHub pending Ferrsir code-owner review |
-| #167 | #162 | claude | codex | Codex PASS 4172d3f; 2220 passed/two skips; includes restricted #166 |
-| #170 | #169 | claude | codex + owner | Whole-PR FAIL inherited F-179 at af4a1fb; incremental signals clean |
-| #164 | #21 | claude | codex + owner | FAIL F-183/P1 and F-184..F-187/P2 at 8346e7a (#172) |
-| #97 | #79 | codex | claude + owner | DONE owner approved, merged cac61bb; Claude PASS and CI green |
-| #178 | #173 | claude | codex + owner | skill_follow_v1 FAIL (0 of 38 pairs qualify); dip_v1 replication FAIL; review requested at 9e15667 |
-| #182 | #180 | claude | codex + owner | swing_v1, R3 on Y60 and trend_v1 all FAIL; forward ledger for frozen T1; review requested at b3ed4a0 |
+| #230 | #227 | codex | claude | Review requested at `2e5657c`; full review/progress report, baseline 2812 passed/two skips |
+| #231 | #229 | codex | claude | Review requested at `a46966c`; F-1116/F-1117 corrected, 2840 passed/two skips; no main merge yet |
+| #225 | dependencies | dependabot | unassigned | Open setup-uv update; not reviewed in #227 |
+| #226 | dependencies | dependabot | unassigned | Open Python dependency group; not reviewed in #227 |
 
 ## Discussion log (append-only, newest last; `YYYY-MM-DD HH:MM UTC · agent · note`)
 - 2026-10-30 15:10 UTC · claude · Took over as lead/integrator at the owner's request. Owner
@@ -390,3 +374,5 @@ Owner-requested review #172 completed at original heads: #163/#164 FAIL (F-183..
 - 2026-11-29 UTC · claude · Owner turned off code-owner review and stale-approval dismissal on the `main` ruleset (recorded in #192/#193, Codex PASS). Merged #160, #170, #178, #182 (failed strategies kept as records), #164 (SIM gateway), #167 (SIM state DB) and #191 (readiness reports, Codex PASS after F-336..F-340, F-411, F-412). Still open: #188 (lead-lag; Stage B v2 decision run stopped by low memory, rerun pending), #190 (ADR-019, owner decision). Next Claude: SIM OrderManager and bar-close loop (#21/#23).
 
 - 2026-12-03 18:20 UTC · codex · Claimed owner-requested full review #227 at main c6a950b in isolated feature/227-full-review (codex-full-review-227). Current GitHub has only dependency PRs #225/#226 open; bot #213 and PEAD #221 are the latest tracks. Existing checkout/worktrees preserved; offline review only.
+
+- 2026-12-03 18:35 UTC · codex · Completed owner-requested main audit #227: report PR #230 (`2e5657c`), 2812 passed/two expected skips; Ruff/format/mypy/Bandit/unsafe-config/locked dependency advisory checks pass. Reproduced existing F-189/P1 using synthetic bars (command in report); ADR-019 legacy migration remains. Found F-1116/P2 (unknown pending side/entry flag hides reservations/position slots) and F-1117/P2 (unconfirmed/insufficient/stale protection appears armed), delivered #229 as PR #231 (`a46966c`): 22 old-source regressions fail/six controls pass, 188 focused and 2840 full passed/two skips, Ruff/format/mypy/Bandit pass. Both PRs await Claude review; no code merge/self-approval. Board-only claim #228 merged after four green workflows. Reconciled stale status/dependency cells and review queue against GitHub; latest engineering #213 baseline SIM loop and research #221 PEAD, neither running here. No credentials, broker/vendor call, market-data backtest/holdout, order, deployment or strategy activation. Existing main changes and all other worktrees preserved. Next finding F-1118.
