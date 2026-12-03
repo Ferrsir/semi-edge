@@ -58,7 +58,7 @@ Status: `READY` · `IN PROGRESS (agent)` · `REVIEW` · `DONE` · `BLOCKED (reas
 | A154 | #154 | F-180: actual-fill risk cap in dip portfolio replays | codex | DONE (PR #158 merged `600d85c`) | I133, I137, I141 |
 | T155 | #155 | Refresh and republish the project-status dashboard | codex | DONE (source PR #157 merged; no new publication claimed in December review) | T47 |
 | A172 | #172, #227, #229 | Independent code review and audit fixes | codex | REVIEW (report #230 at `2e5657c`; fixes #231 at `a46966c`, 2840 passed/two skips; Claude review pending) | — |
-| R1 | #183 | Recovery audit, strategy registry, lead-lag research plan (`docs/recovery/`, `docs/research/`) | claude | DONE (PR #184 merged `ddd86c9`; Codex PASS at `d900e42`) | — |
+| R1 | #183, #237 | Research recovery and frozen PEAD acquisition | codex | IN PROGRESS (codex): resume permitted acquisition batch #237; prior recovery audit #184 merged | — |
 | H1 | #20 | Verified earnings calendar source (owner chose Finnhub primary + Alpha Vantage cross-check) | claude | DONE (#88; #115 isolates Finnhub parse failure to TSM; R16 still blocks uncovered symbols and MRVL/MU date disagreements) | T8 |
 | H2 | — | Alpaca PAPER API keys in local `.env` for real-data runs | human | DONE (owner supplied local file; paper prefix checked; read-only SIP daily/5-minute fetch succeeded on this PC; orders disabled) | — |
 | H3 | — | GitHub Actions billing/spending limit: since ~12:00 UTC 2026-11-13 no CI job starts, so nothing can merge | human | DONE (repo made public 2026-11-13; #81 CI re-run green 16:45 UTC) | — |
