@@ -301,6 +301,100 @@ def test_collect_desk_counts_and_realized_pnl_from_fills():
     assert trade.exit_label == "target hit"
 
 
+def _protection_desk(status="accepted", *, qty=10, filled=0, parent="entry-current",
+                     broker_id="broker-protection", stop=95.0, held=10):  # fmt: skip
+    from types import SimpleNamespace
+
+    from semiedge.risk.types import OrderSide
+
+    order = SimpleNamespace(
+        status=status,
+        broker_order_id=broker_id,
+        filled_qty=filled,
+        intent=SimpleNamespace(
+            kind="protection",
+            symbol="NVDA",
+            qty=qty,
+            parent_client_order_id=parent,
+            side=OrderSide.SELL,
+            stop_price=stop,
+            limit_price=110.0,
+        ),
+    )
+
+    class Store(_Store):
+        def orders(self, kinds):
+            return [order] if "protection" in kinds else []
+
+    position = {
+        "symbol": "NVDA",
+        "status": "open",
+        "qty": held,
+        "avg_entry_price": 100.0,
+        "stop": 95.0,
+        "target": 110.0,
+        "held_sessions": 1,
+        "entry_client_order_id": "entry-current",
+    }
+    return collect_desk(
+        Store(),
+        mode="SIM",
+        source="sim",
+        scan=None,
+        signals=[],
+        equity=[],
+        heartbeats=[],
+        positions=[position],
+        last_run=("none", "none"),
+    )
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        "staged",
+        "submitting",
+        "submitted",
+        "unknown",
+        "cancel_pending",
+        "rejected",
+        "canceled",
+        "filled",
+    ],
+)
+def test_unconfirmed_protection_never_appears_armed(status):
+    desk = _protection_desk(status)
+    assert desk.stops_armed == 0
+    assert not desk.positions[0].protected
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"qty": 9},
+        {"filled": 1},
+        {"qty": 11},
+        {"parent": "entry-old"},
+        {"broker_id": None},
+        {"stop": None},
+        {"stop": 90.0},
+    ],
+)
+def test_incomplete_or_stale_protection_never_appears_fully_protected(changes):
+    desk = _protection_desk(**changes)
+    assert desk.stops_armed == 0
+    assert not desk.positions[0].protected
+
+
+@pytest.mark.parametrize(
+    ("status", "filled", "held"), [("accepted", 0, 10), ("partially_filled", 4, 6)]
+)
+def test_confirmed_remaining_protection_covers_the_current_position(status, filled, held):
+    desk = _protection_desk(status, filled=filled, held=held)
+    assert desk.stops_armed == 1
+    assert desk.positions[0].protected
+
+
 def test_desk_symbol_rule_matches_the_store():
     from semiedge.dashboard.desk import SYMBOL_PATTERN as DESK_RULE
     from semiedge.state.store import SYMBOL_PATTERN as STORE_RULE

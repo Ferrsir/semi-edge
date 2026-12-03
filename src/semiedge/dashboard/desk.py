@@ -20,8 +20,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from semiedge.risk.types import OrderSide
 from semiedge.security.untrusted import UntrustedText
-from semiedge.state.models import TERMINAL_STATUSES
 
 UNAVAILABLE = "unavailable"
 # Same rule as the state store's symbol check; the dashboard may not import the writer.
@@ -124,6 +124,38 @@ def _exit_label(kind: str, price: float | None, stop: float | None, target: floa
     return "exit"
 
 
+def _protected_symbols(positions: list[dict[str, Any]], orders: Iterable[Any]) -> set[str]:
+    """Only confirmed, current-entry stops covering the entire remaining position are armed."""
+    positions = [p for p in positions if p.get("status") in {"open", "exiting"}]
+    if not positions:
+        return set()
+    confirmed = [
+        o for o in orders if o.status in {"accepted", "partially_filled"} and o.broker_order_id
+    ]
+    protected: set[str] = set()
+    for position in positions:
+        parent = position.get("entry_client_order_id")
+        stop = _finite(position.get("stop"))
+        if not parent or stop is None or stop <= 0:
+            continue
+        remaining = 0
+        for order in confirmed:
+            intent = order.intent
+            actual_stop = _finite(intent.stop_price)
+            if (
+                intent.symbol == position["symbol"]
+                and intent.parent_client_order_id == parent
+                and intent.side is OrderSide.SELL
+                and actual_stop is not None
+                and actual_stop >= stop
+                and 0 <= order.filled_qty < intent.qty
+            ):
+                remaining += intent.qty - order.filled_qty
+        if remaining == position["qty"] and remaining > 0:
+            protected.add(str(position["symbol"]))
+    return protected
+
+
 def collect_desk(
     store: Any,
     *,
@@ -167,13 +199,7 @@ def collect_desk(
         entry_orders = len(entries)
         last_ordered = entries[-1].intent.symbol if entries else None
 
-    open_symbols = {str(p["symbol"]) for p in positions if p.get("status") in {"open", "exiting"}}
-    protection = [
-        o
-        for o in store.orders(kinds=["protection"])
-        if o.status not in TERMINAL_STATUSES and o.intent.symbol in open_symbols
-    ]
-    protected_symbols = {o.intent.symbol for o in protection}
+    protected_symbols = _protected_symbols(positions, store.orders(kinds=["protection"]))
     open_positions = tuple(
         OpenPosition(
             symbol=str(p["symbol"]),
@@ -204,7 +230,7 @@ def collect_desk(
         risk_approved=risk_approved,
         risk_rejected=risk_rejected,
         entry_orders=entry_orders,
-        stops_armed=len(protection),
+        stops_armed=len(protected_symbols),
         top_symbol=str(eligible_rows[0]["symbol"]) if eligible_rows else None,
         last_rejected=last_rejected,
         last_approved=last_approved,

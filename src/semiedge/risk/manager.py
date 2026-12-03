@@ -162,6 +162,8 @@ def _input_problems(proposal: EntryProposal, portfolio: PortfolioView) -> list[s
                 f"position {position.symbol}: qty must be > 0 and mark/entry prices finite > 0"
             )
     for order in portfolio.pending_orders:
+        if type(order.side) is not OrderSide or type(order.is_entry) is not bool:
+            problems.append(f"pending {order.symbol}: side must be OrderSide and is_entry a bool")
         if not _whole(order.remaining_qty, 1) or not (
             _finite(order.valuation_price) and order.valuation_price > 0
         ):

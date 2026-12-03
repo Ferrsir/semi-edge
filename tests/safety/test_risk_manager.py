@@ -118,6 +118,33 @@ def test_valid_proposal_is_approved_with_every_check_recorded_in_order() -> None
     assert decision.limits_fingerprint == limits_fingerprint(RiskLimits())
 
 
+@pytest.mark.parametrize("side", [None, "BUY", "buy", "sell", 1])
+def test_unknown_pending_side_rejects_instead_of_hiding_reserved_exposure(side: object) -> None:
+    pending = PendingOrderView("ZZZ", side, 1000, 100.0, False)  # type: ignore[arg-type]
+    decision = _one(_manager(), _proposal(), _portfolio(pending_orders=(pending,)))
+    assert not decision.approved
+    assert decision.approved_shares == 0
+    assert "invalid_input" in decision.reasons
+    assert not _check(decision, "R02_inputs").passed
+
+
+@pytest.mark.parametrize("is_entry", [None, 0, 1, "", "false"])
+def test_unknown_pending_entry_flag_rejects_instead_of_hiding_a_position_slot(
+    is_entry: object,
+) -> None:
+    pending = PendingOrderView("ZZZ", OrderSide.BUY, 1, 100.0, is_entry)  # type: ignore[arg-type]
+    decision = _one(_manager(), _proposal(), _portfolio(pending_orders=(pending,)))
+    assert not decision.approved
+    assert "invalid_input" in decision.reasons
+
+
+def test_valid_pending_classification_still_counts_buys_and_allows_sells() -> None:
+    buy = PendingOrderView("ZZZ", OrderSide.BUY, 1000, 100.0, True)
+    assert not _one(_manager(), _proposal(), _portfolio(pending_orders=(buy,))).approved
+    sell = PendingOrderView("ZZZ", OrderSide.SELL, 1, 100.0, False)
+    assert _one(_manager(), _proposal(), _portfolio(pending_orders=(sell,))).approved
+
+
 def test_limits_fingerprint_is_sorted_compact_json_sha256() -> None:
     import hashlib
     import json

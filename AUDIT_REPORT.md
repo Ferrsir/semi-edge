@@ -846,3 +846,51 @@ use of V to commit timing, and fixes the forward test's duration and pass rule.
 
 F-423..F-426 do not affect any result: nothing passed Stage B, so Stage C never ran. The runner
 refuses to start until they are fixed.
+
+## Independent main review, 2026-12-03 (#227; corrections #229)
+
+Reviewed code: `c6a950bc0939fc61631335a538c3586f81ba26a7`. Existing F-189/P1 remains
+reproducible in the daily backtest; the accepted ADR-019 legacy migration is separate.
+
+### F-1116 — malformed pending-order classification bypasses reservations (P2, corrected on branch)
+
+- `risk/manager.py::_input_problems` validated pending quantity/price but accepted unknown
+  sides and non-boolean entry flags. `_Batch.buy_notional` then ignored an unknown side;
+  position-slot accounting used the unchecked flag. These dataclasses deliberately leave
+  validation to the risk manager.
+- Synthetic probe at reviewed main: a pending 1,000-share BUY at 100 on 100,000 equity/cash
+  blocks a new 50-share proposal. Identical records with side `None` or `"BUY"` approve 50.
+- The correction rejects any pending side whose type is not `OrderSide` or any `is_entry`
+  whose type is not `bool`, through the existing R02 `invalid_input` rejection. No sizing,
+  strategy, risk ceiling, or valid BUY/SELL reservation behavior changes.
+
+### F-1117 — unconfirmed or insufficient protection appears armed (P2, corrected on branch)
+
+- `dashboard/desk.py::collect_desk` counted every nonterminal protective row for an open
+  symbol, including `staged` (never sent), `submitting`, `unknown`, and `cancel_pending`.
+  It did not compare the remaining quantity, entry parent, or stop level with the position.
+- Synthetic staged row at reviewed main produced `stops_armed=1`, `protected=True`.
+- The correction counts fully covered positions: broker-confirmed `accepted` or
+  `partially_filled` sell protection for the current entry, remaining quantity equal to the
+  position, and a stop no lower than its recorded stop. Uncertain, incomplete, excess and
+  obsolete coverage remain unprotected. No broker call or order mutation is introduced.
+
+Validation in `feature/229-audit-fixes`:
+
+```powershell
+uv sync --locked --extra dashboard --group research
+.venv/Scripts/python.exe -m pytest -q tests/safety/test_risk_manager.py tests/safety/test_dashboard_desk.py -k 'pending_side or pending_entry_flag or valid_pending_classification or unconfirmed_protection or stale_protection or confirmed_remaining' --tb=no
+.venv/Scripts/python.exe -m pytest -q
+.venv/Scripts/ruff.exe check .
+.venv/Scripts/ruff.exe format --check .
+.venv/Scripts/mypy.exe
+.venv/Scripts/python.exe -m bandit -r src scripts -ll -q
+```
+
+The new selection before source correction: **22 failed, 6 passed**. The combined risk,
+desk and dashboard selection after correction: **188 passed**. Full corrected suite:
+**2840 passed, 2 skipped**, 13 existing dependency deprecation warnings. Ruff, formatting,
+mypy (113 configured files), and Bandit medium/high scan pass. Skips: unavailable Windows
+symlink capability and the explicitly opt-in paper-account smoke test. No credential read,
+broker/vendor call, market-data backtest, research holdout run, or order. Corrections await
+Claude cross-provider review and merge; these findings are not closed on main yet.
