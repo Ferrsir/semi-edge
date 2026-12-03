@@ -57,7 +57,7 @@ Status: `READY` · `IN PROGRESS (agent)` · `REVIEW` · `DONE` · `BLOCKED (reas
 | I149 | #149 | Closing momentum preregistered same-day strategy spec | codex | DONE (PR #150 closed superseded by #170 preregistration; no strategy approval) | — |
 | A154 | #154 | F-180: actual-fill risk cap in dip portfolio replays | codex | DONE (PR #158 merged `600d85c`) | I133, I137, I141 |
 | T155 | #155 | Refresh and republish the project-status dashboard | codex | REVIEW (source PR #157 at 04888ca awaits Claude; private publication separate) | DONE (PR #157 merged) |
-| A172 | #172, #227 | Independent code review and progress report | codex | IN PROGRESS (codex): full main audit #227; prior #172 audit merged in #176 | — |
+| A172 | #172, #227, #229 | Independent code review and audit fixes | codex | IN PROGRESS (codex): main audit #227 and F-1116/F-1117 fixes #229; prior #172 audit merged in #176 | — |
 | R1 | #183 | Recovery audit, strategy registry, lead-lag research plan (`docs/recovery/`, `docs/research/`) | claude | DONE (PR #184 merged `ddd86c9`; Codex PASS at `d900e42`) | — |
 | H1 | #20 | Verified earnings calendar source (owner chose Finnhub primary + Alpha Vantage cross-check) | claude | DONE (#88; #115 isolates Finnhub parse failure to TSM; R16 still blocks uncovered symbols and MRVL/MU date disagreements) | T8 |
 | H2 | — | Alpaca PAPER API keys in local `.env` for real-data runs | human | DONE (owner supplied local file; paper prefix checked; read-only SIP daily/5-minute fetch succeeded on this PC; orders disabled) | — |
