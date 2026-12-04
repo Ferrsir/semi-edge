@@ -115,6 +115,14 @@ does not silently call this fitter: real fitting still requires executable nativ
 labels and the matched account replay. No real model artifact or operational
 selector exists, and no neural challenger is implemented.
 
+The subsequent `peer_forward_capture.py` implements one immutable approved-Finnhub
+calendar snapshot per New York date, without any Alpha Vantage calls. Its first
+actual capture is documented in
+[`peer-forward-capture-2026-12-03.md`](evidence/peer-forward-capture-2026-12-03.md):
+486 source rows, three U16 rows, raw bytes retained with actual receipt time.
+This starts source evidence collection, not a running scheduler or a confirmed
+earnings-signal ledger. Timing/basis/coverage verification remains mandatory.
+
 ## Staged comparison
 
 Keep cash, SMH and the existing ETF replay as benchmarks. Compare the rules gate,
