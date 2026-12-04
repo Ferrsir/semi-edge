@@ -8,6 +8,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, Self
@@ -184,11 +185,20 @@ def _validate_training(
         or fit.get("fit_cutoff") != cutoff.astimezone(UTC).isoformat()
     ):
         raise ValueError("fitter training audit differs from eligible source labels")
-    fit["training_class_counts"] = {
+    classes = {
         "negative": sum(not row.profitable for row in included),
         "positive": sum(row.profitable for row in included),
     }
-    fit["training_identity_counts"] = dict(Counter(row.decision.strategy for row in included))
+    identities = dict(Counter(row.decision.strategy for row in included))
+    if any(
+        key in fit and fit[key] != value
+        for key, value in (
+            ("training_class_counts", classes),
+            ("training_identity_counts", identities),
+        )
+    ):
+        raise ValueError("training class/identity audit differs from source labels")
+    fit["training_class_counts"], fit["training_identity_counts"] = classes, identities
     _, versions = filter_model._environment()
     if fit.get("runtime_versions") != versions:
         raise ValueError("fitter runtime audit differs from current environment")
@@ -242,6 +252,20 @@ def _validate_fold(fold: Mapping[str, Any]) -> None:
         raise ValueError("fitted fold violates frozen training minima or runtime")
     if reason == "insufficient_training_evidence" and (enough or failure):
         raise ValueError("sample abstention contradicts training audit")
+    known_failure = reason in (
+        "research_dependency_unavailable",
+        "research_dependency_version_mismatch",
+        "nonfinite_model_output",
+    )
+    if failure != known_failure or reason not in (
+        None,
+        "fit_not_converged",
+        "insufficient_training_evidence",
+        "research_dependency_unavailable",
+        "research_dependency_version_mismatch",
+        "nonfinite_model_output",
+    ):
+        raise ValueError("unknown or inconsistent fold failure audit")
 
 
 class ComparisonContext(EvidenceModel):
@@ -540,10 +564,15 @@ def _validate_selection(selection: Mapping[str, Any]) -> None:
 
 
 def assemble_report(
-    selection: Mapping[str, Any], curves: Mapping[str, AccountCurve]
+    selection: Mapping[str, Any],
+    curves: Mapping[str, AccountCurve],
+    *,
+    decisions: Sequence[filter_model.Decision],
+    labels: Sequence[filter_model.Labelled],
 ) -> dict[str, Any]:
     """Bind supplied native replays to the exact shared feature population and entry IDs."""
     _validate_selection(selection)
+    validate_training_evidence(selection, decisions, labels)
     if not selection.get("reportable", False):
         raise ValueError("model environment failure cannot produce a reportable comparison")
     reason, runtime = filter_model._environment()
@@ -580,7 +609,53 @@ def assemble_report(
     accounts["model_fit_status"] = selection["model_fit_status"]
     accounts["fitted_folds"] = selection["fitted_folds"]
     _validate_empty_selections(curves)
-    return {"selection_audit": dict(selection), "accounts": accounts}
+    return {"selection_audit": deepcopy(dict(selection)), "accounts": accounts}
+
+
+def validate_training_evidence(
+    selection: Mapping[str, Any],
+    decisions: Sequence[filter_model.Decision],
+    labels: Sequence[filter_model.Labelled],
+) -> None:
+    """Reconcile a persisted selection to its original decision and native-label inputs."""
+    by_id = {r.event_id: r for r in decisions}
+    if len(by_id) != len(decisions) or len({r.decision.event_id for r in labels}) != len(labels):
+        raise ValueError("duplicate source decision/label identity")
+    if any(by_id.get(r.decision.event_id) != r.decision for r in labels):
+        raise ValueError("source training labels differ from source decision evidence")
+    start, end = (
+        datetime.fromisoformat(selection["start"]),
+        datetime.fromisoformat(selection["end"]),
+    )
+    population = [
+        {
+            "event_id": r.event_id,
+            "strategy": r.strategy,
+            "decision_at": r.decision_at.astimezone(UTC).isoformat(),
+            "information_start": r.information_start.astimezone(UTC).isoformat(),
+            "features_available_at": r.features_available_at.astimezone(UTC).isoformat(),
+            "values": r.values,
+        }
+        for r in sorted(decisions, key=lambda r: (r.decision_at, r.event_id))
+        if start <= r.decision_at < end
+    ]
+    if _digest(population) != selection["decision_population_sha256"]:
+        raise ValueError("source decision population differs from selection")
+    for fold in selection["folds"]:
+        first, last = datetime.fromisoformat(fold["start"]), datetime.fromisoformat(fold["end"])
+        test = [r for r in decisions if first <= r.decision_at < last]
+        history = [r for r in labels if r.decision.decision_at < first]
+        _validate_training(dict(fold), history, test, first)
+        used = set(fold["training_ids"])
+        evidence = _digest(
+            [
+                asdict(r)
+                for r in sorted(history, key=lambda r: r.decision.event_id)
+                if r.decision.event_id in used
+            ]
+        )
+        if evidence != fold["training_evidence_sha256"]:
+            raise ValueError("training evidence checksum differs from source labels")
 
 
 def _validate_empty_selections(curves: Mapping[str, AccountCurve]) -> None:

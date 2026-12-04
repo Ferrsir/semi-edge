@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, cast
 from zoneinfo import ZoneInfo
@@ -15,6 +15,7 @@ from semiedge.config.models import CostSettings, RiskLimits
 from semiedge.data.calendar import TradingCalendar
 from semiedge.research import h6, peer_earnings_engine
 from semiedge.research import peer_meta_evaluation as meta
+from semiedge.research.peer_filter import Labelled
 from semiedge.research.peer_native_inputs import NativePopulation
 from semiedge.research.peer_native_replay import run_account, validate_settings
 from semiedge.strategy.core_exposure import SYMBOLS, daily_features
@@ -199,11 +200,13 @@ def replay_comparison(
     bars: Mapping[str, h6.Bars],
     sessions: list[date],
     *,
+    labels: Sequence[Labelled],
     risk: RiskLimits,
     costs: CostSettings,
 ) -> dict[str, Any]:
     """Emit matched native accounting, or retained partial diagnostics without a result."""
     _bind(population, selection, context, costs)
+    meta.validate_training_evidence(selection, population.decisions, labels)
     curves = {"cash": cash_curve(context)}
     audits, unavailable = {}, {}
     reference = None
@@ -230,7 +233,11 @@ def replay_comparison(
         unavailable["smh"] = reason
     else:
         curves["smh"] = matched
-    report = meta.assemble_report(selection, curves) if not unavailable else None
+    report = (
+        meta.assemble_report(selection, curves, decisions=population.decisions, labels=labels)
+        if not unavailable
+        else None
+    )
     return {
         "report": report,
         "curves": curves,

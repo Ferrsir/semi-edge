@@ -1037,3 +1037,4 @@ Contract b4890ca precedes implementation; journal/runtime/source prerequisites i
 #260/#262 remain required before any real consumer. No safety/risk/model setting
 or historical strategy result changed.
 
+F-1143 (P2, corrected after Claude review): final account assembly checked only internal fold consistency. It now requires original decisions and labels, rebuilds eligible training IDs/counts/class and identity counts, and verifies the used-label evidence digest at both report and native-replay boundaries. A consistently fabricated fitted audit is refused against the actual source labels. Unknown/inconsistent failure flags are rejected; report selection audits are deep-copied. No genuine data or outcomes were read.

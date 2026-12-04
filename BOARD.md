@@ -61,10 +61,10 @@ Status: `READY` · `IN PROGRESS (agent)` · `REVIEW` · `DONE` · `BLOCKED (reas
 | R1 | #183, #237, #242 | Research recovery, PEAD acquisition and data feasibility | codex | BLOCKED (original acquisition/data): evidence #240 merged `ae4b22a`, IBKR feasibility #245 merged `8de44b0`; PEAD 50/60 after Dec4 vendor refusal, next permitted attempt Dec5 New York | — |
 | R248 | #248 | U16 peer earnings research infrastructure | codex | DONE (infrastructure): #250 merged `2fb9cad`, local3082/two expected skips, static/CI and scoped Claude Pro CLI PASS; historical result remains blocked under #262 | #221, #237 |
 | R255 | #255, #256 | Broader pooling protocol and data-only IBKR pilot prerequisites | codex | READY (no pilot, access or purchase performed) | #234, #242 |
-| R257 | #257, #260 | Ledger/journal and meta-adapter prerequisites before real consumers | codex | READY (native executable labels/account replay and canonical evidence required) | #243, #248 |
+| R257 | #257, #260 | Ledger/journal and meta-adapter prerequisites before real consumers | codex | IN PROGRESS (codex): feature/260-peer-prerequisites, synthetic fit-audit/source-population hardening; journal/runtime prerequisites remain | #243, #248 |
 | A258 | #258, #259, #261 | Acquisition/audit evidence and baseline diagnostics follow-ups | codex | READY (nonblocking merge findings; no revised outcomes) | #237, #233, #227 |
-| R264 | #264 | Executable peer labels and matched account replay | codex | REVIEW (#266 at61ce5f3): counterfactual native labels/common accounts, full3114/two expected skips, focused63/default-no-sklearn63/static126/CI green; Claude final review waits for Pro reset04:00 Chicago | #260, #262 |
-| R262 | #262 | Canonical point-in-time peer earnings archive and exact-input review | codex | REVIEW (audit #268 at972f4b2, full3099/two skips, static124 and CI green; Claude review waits for Pro reset); actual archive remains BLOCKED INPUT | #260 |
+| R264 | #264 | Executable peer labels and matched account replay | codex | DONE (infrastructure): #266 merged ae9cf4e after exact-head sectional Claude Pro PASS and green CI; genuine sources and prerequisites remain | #260, #262 |
+| R262 | #262 | Canonical point-in-time peer earnings archive and exact-input review | codex | BLOCKED (genuine input): audit #268 merged 152fef0 after scoped Claude Pro PASS/green CI; no historical archive or input permission | #260 |
 | H1 | #20 | Verified earnings calendar source (owner chose Finnhub primary + Alpha Vantage cross-check) | claude | DONE (#88; #115 isolates Finnhub parse failure to TSM; R16 still blocks uncovered symbols and MRVL/MU date disagreements) | T8 |
 | H2 | — | Alpaca PAPER API keys in local `.env` for real-data runs | human | DONE (owner supplied local file; paper prefix checked; read-only SIP daily/5-minute fetch succeeded on this PC; orders disabled) | — |
 | H3 | — | GitHub Actions billing/spending limit: since ~12:00 UTC 2026-11-13 no CI job starts, so nothing can merge | human | DONE (repo made public 2026-11-13; #81 CI re-run green 16:45 UTC) | — |
@@ -95,8 +95,8 @@ Owner's strategy-collection protocol #236 and causal ledger #246 are merged. The
 | #245 | #242 | codex | claude | DONE merged `8de44b0`; docs-only PASS/green CI; pilot prerequisites #256, no access/spend performed |
 | #246 | #243 | codex | claude | DONE merged `f26f32f`; scoped ledger PASS/green CI, local2875/two skips and focused63; adapter prerequisites #257 |
 | #250 | #248 | codex | claude | DONE merged `2fb9cad`; final head550e4a1 reviewed, local3082/two skips, Ruff/format/mypy123 and CI green; real-data/adapters #260/#262 |
-| #266 | #264 | codex | claude | REVIEW61ce5f3: native fills/labels/accounts; earlier findings corrected, latest exact-head review blocked by Pro limit until04:00 Chicago; no merge |
-| #268 | #262 | codex | claude | REVIEW972f4b2: source audit17 focused/full3099/two skips, static/CI green; Claude Pro limit, no review verdict; historical input still blocked |
+| #266 | #264 | codex | claude | DONE merged ae9cf4e; exact61ce5f3 sectional PASS/green CI, focused63 rerun; no real consumption approval |
+| #268 | #262 | codex | claude | DONE merged152fef0; exact972f4b2 scoped PASS/green CI, focused17 rerun; low audit follow-ups remain, historical input blocked |
 | #225 | dependencies | dependabot | unassigned | Open setup-uv update; not reviewed in #227 |
 | #226 | dependencies | dependabot | unassigned | Open Python dependency group; not reviewed in #227 |
 
@@ -423,3 +423,5 @@ Owner's strategy-collection protocol #236 and causal ledger #246 are merged. The
 - Handoff: feature/264-peer-native at61ce5f32fc58689702f840bae8ede2c8ed738ce8 (PR266); feature/262-peer-archive at972f4b2daacb8caf54839929f4ef12fa9ee85fbe (PR268). Finish exact-head local Claude Pro cross-review after reset, address confirmed findings, merge only after PASS/green CI. Existing source/journal prerequisites260 and genuine archive262 remain. No background reviewer/scheduler was created.
 
 - 2026-12-04 08:07 UTC · codex · Final exact61ce5f3 native checks complete: full3114 passed/two expected skips, focused63 in research and base-without-sklearn environments; Ruff/format/mypy126 and Python3.12/3.14/static/safety/integration/security CI all green. Audit972f4b2 full3099/two skips/static124/CI green. PR266/268 remain unmerged solely awaiting final required cross-provider review after Pro reset04:00 Chicago; no alternate billing route, scheduled continuation or background agent.
+
+- 2026-12-04 19:31 UTC · codex · Owner resumed pending reviews and readiness plan. Local Claude Pro authentication verified, no API/extra-usage fallback. Exact-head native/source reviews PASS scoped; merged266 ae9cf4e and268 152fef0 after all four green workflows, focused63/17 rerun. No real input approval or model fit. Claimed260 in isolated feature/260-peer-prerequisites for synthetic model audit/population binding and explicit fit-status reporting; genuine archive262 remains BLOCKED INPUT. PEAD next permittedDec5 NY unchanged. No scheduler/orders/purchase.

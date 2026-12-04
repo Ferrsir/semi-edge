@@ -282,7 +282,7 @@ def test_seven_arm_comparison_uses_native_curves_and_retains_abstention(setup, b
     costs = costs.model_copy(update={"slippage_bps": bps})
     ctx = ctx.model_copy(update={"transaction_cost_bps": int(bps)})
     report = accounts.replay_comparison(
-        population, selection, ctx, bars, DAYS, risk=risk, costs=costs
+        population, selection, ctx, bars, DAYS, risk=risk, costs=costs, labels=[]
     )
     assert not report["unavailable"]
     assert report["report"]["accounts"]["binding"] == "matched_selection_and_period"
@@ -297,7 +297,7 @@ def test_intrabar_smh_price_is_unavailable_instead_of_same_day_close(setup):
     bars["AMD"].low[INDEX + 1] = 90.0
     selection, ctx = context(population)
     result = accounts.replay_comparison(
-        population, selection, ctx, bars, DAYS, risk=risk, costs=costs
+        population, selection, ctx, bars, DAYS, risk=risk, costs=costs, labels=[]
     )
     assert result["report"] is None
     assert result["unavailable"] == {"smh": "smh_intrabar_exit_clock_unknown"}
@@ -330,7 +330,9 @@ def test_wrong_risk_or_fee_settings_and_tampered_feature_population_refuse(setup
     bad = inputs.NativePopulation((altered,), population.dispositions, population.candidates)
     selection, ctx = context(population)
     with pytest.raises(ValueError, match="population"):
-        accounts.replay_comparison(bad, selection, ctx, bars, DAYS, risk=risk, costs=costs)
+        accounts.replay_comparison(
+            bad, selection, ctx, bars, DAYS, risk=risk, costs=costs, labels=[]
+        )
 
 
 def test_full_sample_partial_quarter_keeps_frozen_november_end():
@@ -451,7 +453,9 @@ def test_native_and_model_exclusion_audits_must_agree(setup):
     )
     ctx = ctx.model_copy(update={"selection_sha256": selection["selection_sha256"]})
     with pytest.raises(ValueError, match="exclusion audit"):
-        accounts.replay_comparison(population, selection, ctx, bars, DAYS, risk=risk, costs=costs)
+        accounts.replay_comparison(
+            population, selection, ctx, bars, DAYS, risk=risk, costs=costs, labels=[]
+        )
 
 
 def test_same_peer_later_announcement_cannot_replace_held_lot_or_extend_exit(setup):
@@ -476,17 +480,26 @@ def test_broken_model_environment_still_blocks_account_reporting(setup, monkeypa
     )
     selection, ctx = context(population)
     with pytest.raises(ValueError, match="reportable"):
-        accounts.replay_comparison(population, selection, ctx, bars, DAYS, risk=risk, costs=costs)
+        accounts.replay_comparison(
+            population, selection, ctx, bars, DAYS, risk=risk, costs=costs, labels=[]
+        )
 
 
 def test_source_population_binding_retains_unselected_announcer(setup):
     bars, population, risk, costs = setup
     full = inputs.prepare([candidate(DAY), candidate(DAY, announcer="INTC")], bars, DAYS)
+    population = inputs.prepare(
+        [c for c in full.candidates if c.observation == full.opportunities[0].observation],
+        bars,
+        DAYS,
+    )
     # Dedup winners/features are identical, but the declared source population differs.
     assert full.decisions == population.decisions
     assert full.source_population_sha256 != population.source_population_sha256
     selection, ctx = context(full)
     with pytest.raises(ValueError, match="full source population"):
-        accounts.replay_comparison(population, selection, ctx, bars, DAYS, risk=risk, costs=costs)
+        accounts.replay_comparison(
+            population, selection, ctx, bars, DAYS, risk=risk, costs=costs, labels=[]
+        )
     reversed_source = inputs.prepare(list(reversed(full.candidates)), bars, DAYS)
     assert reversed_source.source_population_sha256 == full.source_population_sha256

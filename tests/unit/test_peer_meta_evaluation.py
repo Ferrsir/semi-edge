@@ -15,6 +15,8 @@ from semiedge.data.calendar import TradingCalendar
 from semiedge.research import peer_filter as f
 from semiedge.research import peer_meta_evaluation as m
 
+REAL_ENVIRONMENT = f._environment
+
 
 @pytest.fixture(autouse=True)
 def isolated_model_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -187,14 +189,18 @@ def test_account_binding_rejects_wrong_population_or_selected_ids() -> None:
         raw["context"]["sessions"] = sessions
         accounts[arm] = m.AccountCurve.model_validate(raw)
     with pytest.raises(ValueError, match=r"population|selection"):
-        m.assemble_report(selection, accounts)
+        m.assemble_report(
+            selection, accounts, decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+        )
     for arm, curve in accounts.items():
         raw = curve.model_dump()
         raw["context"]["decision_population_sha256"] = selection["decision_population_sha256"]
         raw["context"]["selection_sha256"] = selection["selection_sha256"]
         accounts[arm] = m.AccountCurve.model_validate(raw)
     with pytest.raises(ValueError, match="selected IDs"):
-        m.assemble_report(selection, accounts)
+        m.assemble_report(
+            selection, accounts, decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+        )
     raw = accounts["unfiltered"].model_dump()
     raw["selected_event_ids"] = (target.event_id,)
     accounts["unfiltered"] = m.AccountCurve.model_validate(raw)
@@ -202,7 +208,9 @@ def test_account_binding_rejects_wrong_population_or_selected_ids() -> None:
         raw = accounts[arm].model_dump()
         raw["gross_exposure"] = (0.0,) * len(sessions)
         accounts[arm] = m.AccountCurve.model_validate(raw)
-    report = m.assemble_report(selection, accounts)
+    report = m.assemble_report(
+        selection, accounts, decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+    )
     assert report["accounts"]["verdict"] == "DESCRIPTIVE ONLY"
     assert selection["model_fit_status"] == "NO_FITTED_FOLDS"
     assert selection["fitted_folds"] == 0
@@ -214,7 +222,9 @@ def test_account_binding_rejects_wrong_population_or_selected_ids() -> None:
         raw[field] = tuple(values)
         bad["logistic"] = m.AccountCurve.model_validate(raw)
         with pytest.raises(ValueError, match="empty model selection"):
-            m.assemble_report(selection, bad)
+            m.assemble_report(
+                selection, bad, decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+            )
 
 
 def test_truncated_account_period_cannot_hide_later_drawdown() -> None:
@@ -229,7 +239,9 @@ def test_truncated_account_period_cannot_hide_later_drawdown() -> None:
         raw["context"]["selection_sha256"] = selection["selection_sha256"]
         accounts[arm] = m.AccountCurve.model_validate(raw)
     with pytest.raises(ValueError, match="period"):
-        m.assemble_report(selection, accounts)
+        m.assemble_report(
+            selection, accounts, decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+        )
 
 
 @pytest.mark.parametrize("field", ["gross_exposure", "transaction_costs", "data_expense"])
@@ -253,7 +265,9 @@ def test_broken_dependency_abstention_is_not_reportable(monkeypatch: pytest.Monk
     )
     assert not selection["reportable"]
     with pytest.raises(ValueError, match="environment failure"):
-        m.assemble_report(selection, curves(3))
+        m.assemble_report(
+            selection, curves(3), decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+        )
 
 
 def test_equivalent_timezone_representations_have_identical_population_digest() -> None:
@@ -292,10 +306,10 @@ def test_unknown_failure_reason_is_never_reportable(monkeypatch: pytest.MonkeyPa
         return result
 
     monkeypatch.setattr(f, "fit_predict", unknown)
-    selected = m.walk_forward(
-        [target], [], START, START.replace(month=4), source_population_sha256="a" * 64
-    )
-    assert not selected["reportable"]
+    with pytest.raises(ValueError, match="unknown or inconsistent fold failure"):
+        m.walk_forward(
+            [target], [], START, START.replace(month=4), source_population_sha256="a" * 64
+        )
 
 
 @pytest.mark.parametrize("field", ["reportable", "selected_ids", "decision_population_sha256"])
@@ -313,7 +327,9 @@ def test_tampered_selection_is_rejected(field: str) -> None:
     else:
         selected[field] = "0" * 64
     with pytest.raises(ValueError, match="checksum"):
-        m.assemble_report(selected, curves(3))
+        m.assemble_report(
+            selected, curves(3), decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+        )
 
 
 def test_training_evidence_changes_binding_but_not_current_label() -> None:
@@ -447,7 +463,9 @@ def test_rehashed_inconsistent_fold_cannot_reach_account_report(field):
         fold["runtime_versions"] = {"synthetic": "altered"}
     rehash(selection)
     with pytest.raises(ValueError, match=r"audit|fold|runtime|fit status"):
-        m.assemble_report(selection, curves(3))
+        m.assemble_report(
+            selection, curves(3), decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+        )
 
 
 def test_common_exclusions_are_order_invariant_and_source_bound():
@@ -468,7 +486,8 @@ def test_common_exclusions_are_order_invariant_and_source_bound():
 
 
 @pytest.mark.skipif(importlib.util.find_spec("sklearn") is None, reason="optional research fitter")
-def test_actual_synthetic_fit_reaches_matched_account_report():
+def test_actual_synthetic_fit_reaches_matched_account_report(monkeypatch):
+    monkeypatch.setattr(f, "_environment", REAL_ENVIRONMENT)
     selection = selection_for(training())
     assert selection["model_fit_status"] == "FITTED"
     assert selection["fitted_folds"] == 1
@@ -487,13 +506,79 @@ def test_actual_synthetic_fit_reaches_matched_account_report():
         if not raw["selected_event_ids"]:
             raw["gross_exposure"] = (0.0,) * len(sessions)
         accounts[arm] = m.AccountCurve.model_validate(raw)
-    result = m.assemble_report(selection, accounts)
+    result = m.assemble_report(
+        selection,
+        accounts,
+        decisions=[r.decision for r in training()] + [decision(0, 1.0, evaluation=True)],
+        labels=training(),
+    )
     assert result["accounts"]["model_fit_status"] == "FITTED"
     assert result["accounts"]["fitted_folds"] == 1
     assert result["accounts"]["verdict"] == "DESCRIPTIVE ONLY"
+    selection["folds"][0]["training_ids"].clear()
+    assert result["selection_audit"]["folds"][0]["training_ids"]
 
 
 @pytest.mark.parametrize("bad", ["", "x" * 64, "a" * 63, None])
 def test_missing_or_invalid_source_population_is_refused(bad):
     with pytest.raises(ValueError, match="source population"):
         m.walk_forward([], [], START, START.replace(month=4), source_population_sha256=bad)
+
+
+def test_consistent_fabricated_fit_is_refused_against_original_labels():
+    labels = training(4)
+    selection = selection_for(labels)
+    fold = selection["folds"][0]
+    fold.update(
+        reason=None,
+        training_ids=[f"invented{i}" for i in range(1000)],
+        training_rows=1000,
+        training_class_counts={"negative": 500, "positive": 500},
+        training_identity_counts={"peer_earnings_v1": 1000},
+    )
+    fold["predictions"][0].update(probability=0.9, accept=True, abstained=False)
+    selection["decisions"][0].update(probability=0.9, abstained=False, abstention_reason=None)
+    selection["decisions"][0]["gates"]["logistic"] = True
+    selection["selected_ids"]["logistic"] = ["eval0"]
+    selection.update(fitted_folds=1, model_fit_status="FITTED")
+    rehash(selection)
+    m._validate_selection(selection)  # Internally consistent does not establish provenance.
+    with pytest.raises(ValueError, match="training audit"):
+        m.assemble_report(
+            selection,
+            curves(3),
+            decisions=[r.decision for r in labels] + [decision(0, 1.0, evaluation=True)],
+            labels=labels,
+        )
+
+
+@pytest.mark.parametrize(
+    "field", ["training_class_counts", "training_identity_counts", "training_evidence_sha256"]
+)
+def test_training_evidence_is_rebuilt_at_final_boundary(field):
+    labels = training(4)
+    selection = selection_for(labels)
+    fold = selection["folds"][0]
+    if field == "training_class_counts":
+        fold[field] = {"negative": 1, "positive": 3}
+    elif field == "training_identity_counts":
+        fold[field] = {"peer_earnings_v1": 3}
+    else:
+        fold[field] = "0" * 64
+    rehash(selection)
+    with pytest.raises(ValueError, match=r"audit|checksum"):
+        m.assemble_report(
+            selection,
+            curves(3),
+            decisions=[r.decision for r in labels] + [decision(0, 1.0, evaluation=True)],
+            labels=labels,
+        )
+
+
+def test_inconsistent_environment_flag_is_refused_even_in_blocked_audit(monkeypatch):
+    monkeypatch.setattr(f, "_environment", lambda: ("research_dependency_unavailable", {}))
+    selection = selection_for()
+    selection["folds"][0]["environment_failure"] = False
+    rehash(selection)
+    with pytest.raises(ValueError, match="failure audit"):
+        m._validate_selection(selection)
