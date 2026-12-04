@@ -847,6 +847,51 @@ use of V to commit timing, and fixes the forward test's duration and pass rule.
 F-423..F-426 do not affect any result: nothing passed Stage B, so Stage C never ran. The runner
 refuses to start until they are fixed.
 
+## Claude CLI review of peer meta-filter (#248/#250), 2026-12-04
+
+Owner requested local Claude CLI on the Pro subscription, without API/usage-billed
+fallback. Auth mode was claude.ai/pro; review child processes had API/provider
+alternatives removed and no tools/MCP. The model section at `5fa51e1` returned FAIL;
+the reviewer read supplied text and did not claim to execute tests.
+
+- F-1118 (P2, FIXED): account arms shared a calendar with each other but assembly
+  did not bind it to the evaluation interval. Assembly now requires every XNYS
+  session of that interval; a truncated/shifted period is rejected.
+- F-1119 (P2, FIXED): the fitter trusted any installed sklearn and implicit L2/
+  balancing defaults. It now checks locked 1.9.1 and passes effective L2 ratio0
+  and class_weight=None explicitly. Mismatch abstains and makes comparison unavailable.
+- F-1120 (P2, FIXED): missing-dependency abstentions could be assembled as a valid
+  near-cash model arm. Fold audit is preserved, but environment failures now block
+  bound account comparisons.
+
+Additional hardening sorts training rows, normalizes population clocks to UTC,
+reports exclusion counts by reason, binds selected IDs, and names gate features.
+Strict positivity/zero rejection matches the peer strategy spec. The review's
+conditional nonfinite-input concern was not reproduced: inherited strict Pydantic
+configuration already rejects NaN/infinity; dedicated cost/exposure regressions
+confirm it. No actual peer outcome or real model fit was used for these corrections.
+
+Follow-up sectional reviews at `3b74ef7` confirmed the earlier fixes and identified
+these remaining assembly contracts (all corrected before real model evaluation):
+
+- F-1125 (P2, FIXED): missing-feature failures had no common-population counter.
+  feature_population now retains fixed exclusion reasons once for every model arm;
+  walk-forward audit carries those exclusions alongside eligible decisions.
+- F-1126 (P2, FIXED): reportability used an error denylist. It now permits only
+  known valid fitted/insufficient-evidence/nonconvergence states, and dependency
+  validation precedes sample minima so a sparse sample cannot hide a broken environment.
+- F-1127 (P2, FIXED): account binding identified features but not model selections
+  and training evidence. Selection checksums now cover the interval, audit, fold
+  training-evidence hashes and selected IDs; assembly rejects altered payloads and
+  inconsistent predictions and binds replay context to that complete selection.
+
+Hashes provide integrity/identity assertions, not authentication of market data
+or proof that replay accounting is true. Independent canonical input/replay review
+remains required. The review's purge concern was conditional on an unsupplied
+callee: the supplied fitter already purges label availability and overlapping
+information intervals, verified by explicit synthetic tests. Runtime versions are
+recorded; no changed model parameters, real fitting or outcomes were used.
+
 ## Claude CLI baseline review (#233/#239), 2026-12-04
 
 Local Claude Pro CLI review at `c727e33` gave a conditional sectional PASS and
@@ -895,3 +940,36 @@ NaN/infinity/overflow and model_construct paths have dedicated regressions. The
 focused suite now has 63 synthetic tests. Alias mapping, explicit counterfactual
 outcomes and net-cost provenance remain adapter-level requirements; no real adapter
 consumes this ledger in this delivery.
+
+## Claude CLI peer engine/journal review (#248/#250), 2026-12-04
+
+At `21061a5`, the wider supplied engine and journal sections returned FAIL. The
+reviewer executed no tests; no historical outcomes or real model fitting occurred.
+
+- F-1130 (P2, FIXED): a late forward observation could claim historical origin.
+  Record/read now bind a fixed pre-November-28 historical decision cutoff, matching
+  the frozen sample boundary. Relabelling a forward-era event stays unusable.
+- F-1131 (P2, FIXED): contamination started at the entry open, missing overnight
+  peer releases after decision. It now covers `(decision_at, exit_close]`.
+- F-1132 (P2, FIXED): contamination sensitivity was absent. Descriptive rule and
+  paired means excluding contaminated events are reported without changing gates.
+- F-1133 (P2, FIXED): hashed source did not bind actual import locations/runtime.
+  Readiness checks imported module paths and five installed locked dependencies.
+- F-1134 (P2, FIXED): mutated-manifest tests passed on an unrelated stale review
+  hash. They now refresh that hash and assert each intended blocker independently.
+
+Additional collector regressions cover recursive JSON and escaped credential echoes;
+both produce fixed failure reasons without retaining the body. Existing assessment
+tests already exercise close/holiday/early-close and individual causal reason codes.
+Journal canonical period/calendar provenance, recovery, per-root capture quotas and
+meta-adapter hardening remain tracked prerequisites before real consumers.
+
+- F-1135 (P2, FIXED, journal follow-up at `26932b1`): historical usability omitted
+  the fixed sample's lower bound (already enforced by scoring). Receipts now pin
+  both bounds; tests cover exact cutoff and timely/late forward capture, with an
+  internal mocked clock and no CLI backdating option.
+- F-1136 (P2, FIXED): a known nonpositive surprise with absent reaction bars was
+  counted as an unknown rule candidate. The AND gate now preserves known false.
+- F-1137 (P2, FIXED): import-chain package initializers and transitive calendar/
+  validation dependencies were outside runtime binding. They are now checked,
+  ambiguous lock versions refuse and the Python runtime is recorded.
