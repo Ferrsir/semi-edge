@@ -1,0 +1,346 @@
+"""Executable counterfactual/account fixtures only; no vendor observations or real fit."""
+
+from dataclasses import replace
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
+import pytest
+from test_peer_earnings_engine import candidate
+
+from semiedge.backtest.core_exposure import replay as etf_replay
+from semiedge.config.loader import load_backtest_settings, load_risk_profile
+from semiedge.data.calendar import TradingCalendar
+from semiedge.research import h6
+from semiedge.research import peer_meta_evaluation as meta
+from semiedge.research import peer_native_accounts as accounts
+from semiedge.research import peer_native_inputs as inputs
+from semiedge.research import peer_native_replay as native
+
+CAL = TradingCalendar("XNYS")
+DAY = date(2024, 1, 8)
+DAYS = CAL.sessions_in_range(date(2023, 1, 3), date(2024, 1, 18))
+INDEX = DAYS.index(DAY)
+
+
+def source():
+    result = {}
+    for symbol in ("NVDA", "AMD", "INTC", "SMH", "SPY", "QQQ", "IWM"):
+        result[symbol] = h6.Bars(
+            np.full(len(DAYS), 100.0),
+            np.full(len(DAYS), 101.0),
+            np.full(len(DAYS), 99.0),
+            np.full(len(DAYS), 100.0),
+            np.full(len(DAYS), 1e6),
+        )
+    result["NVDA"].close[INDEX] = 105.0
+    result["NVDA"].high[INDEX] = 106.0
+    set_bar(result["AMD"], INDEX + 5, 108.0)
+    return result
+
+
+def set_bar(b, i, price):
+    b.open[i] = b.close[i] = price
+    b.high[i], b.low[i] = price + 1, price - 1
+
+
+@pytest.fixture
+def setup(config_dir):
+    bars = source()
+    population = inputs.prepare([candidate(DAY)], bars, DAYS)
+    return (
+        bars,
+        population,
+        load_risk_profile(config_dir, "5k"),
+        load_backtest_settings(config_dir).costs,
+    )
+
+
+def run(setup, end=INDEX + 5, expense=0.0):
+    bars, population, risk, costs = setup
+    return native.run_account(
+        population.opportunities,
+        [o.decision.event_id for o in population.opportunities],
+        bars,
+        DAYS,
+        account_sessions=DAYS[INDEX : end + 1],
+        risk=risk,
+        costs=costs,
+        expenses=[expense] * len(DAYS[INDEX : end + 1]),
+    )
+
+
+def test_causal_opportunities_do_not_consult_future_prices_or_missing_exits(setup):
+    bars, population, *_ = setup
+    for b in bars.values():
+        for field in h6.FIELDS:
+            getattr(b, field)[INDEX + 1 :] = np.nan
+    assert inputs.prepare([candidate(DAY)], bars, DAYS) == population
+    o = population.opportunities[0]
+    assert o.decision.information_start <= CAL.session_open(DAYS[INDEX - 20])
+    assert o.decision.features_available_at == o.observation.decision_at
+
+
+def test_dedup_has_no_feature_fallback():
+    bars = source()
+    bars["INTC"].close[INDEX] = np.nan
+    population = inputs.prepare([candidate(DAY), candidate(DAY, announcer="INTC")], bars, DAYS)
+    assert not population.opportunities
+    assert {d.status for d in population.dispositions} == {
+        "missing_or_invalid_feature",
+        "duplicate_peer_decision",
+    }
+
+
+def test_native_labels_are_own_counterfactual_round_trips_not_sector_returns(setup):
+    bars, population, risk, costs = setup
+    set_bar(bars["SMH"], INDEX + 5, 200.0)
+    (label,) = native.isolated_labels(population.opportunities, bars, DAYS, risk, costs)
+    account = run(setup)
+    assert label.scope == "isolated_executable_counterfactual"
+    assert label.label.profitable
+    assert label.net_return == account.cash / 5000 - 1
+    assert label.label.outcome_end == CAL.session_close(DAYS[INDEX + 5])
+    assert label.label.label_available_at == label.label.outcome_end + timedelta(minutes=15)
+    assert [e["clock"] for e in account.events if e.get("side")] == ["open", "close"]
+
+
+@pytest.mark.parametrize("cost", [10.0, 20.0])
+def test_fill_caps_and_costs_use_same_frozen_settings(setup, cost):
+    bars, population, risk, costs = setup
+    setup = (bars, population, risk, costs.model_copy(update={"slippage_bps": cost}))
+    account = run(setup)
+    buy = next(e for e in account.events if e.get("side") == "buy")
+    assert buy["price"] == pytest.approx(100 * (1 + cost / 10000))
+    assert buy["qty"] * (buy["price"] - buy["stop"]) <= 50
+    assert buy["qty"] * buy["price"] <= 1250
+    assert buy["event_id"] == population.opportunities[0].decision.event_id
+
+
+def test_unfillable_gap_does_not_become_negative_training_label(setup):
+    bars, population, risk, costs = setup
+    set_bar(bars["AMD"], INDEX + 1, 200.0)
+    (result,) = native.isolated_labels(population.opportunities, bars, DAYS, risk, costs)
+    assert result.disposition == "unfilled"
+    assert result.label is result.net_return is None
+    assert any(e["reason"] == "entry_over_risk_cap" for e in run(setup).events)
+
+
+def test_future_information_start_forgery_is_rejected_even_with_same_values(setup):
+    bars, population, risk, costs = setup
+    o = population.opportunities[0]
+    forged = replace(o, decision=replace(o.decision, information_start=o.decision.decision_at))
+    with pytest.raises(ValueError, match="causal source"):
+        native.run_account(
+            [forged],
+            [o.decision.event_id],
+            bars,
+            DAYS,
+            account_sessions=DAYS[INDEX : INDEX + 6],
+            risk=risk,
+            costs=costs,
+            expenses=[0.0] * 6,
+        )
+
+
+def test_prefix_account_equity_is_invariant_to_future_outcome(setup):
+    prefix = run(setup, end=INDEX + 2)
+    bars = setup[0]
+    set_bar(bars["AMD"], INDEX + 5, 200.0)
+    assert run(setup, end=INDEX + 2).curve == prefix.curve
+
+
+def test_tied_native_pnl_is_not_positive(setup):
+    bars, population, risk, costs = setup
+    set_bar(bars["AMD"], INDEX + 5, 100 * 1.001 / 0.999)
+    (outcome,) = native.isolated_labels(population.opportunities, bars, DAYS, risk, costs)
+    assert outcome.net_return == 0.0
+    assert not outcome.label.profitable
+
+
+def test_matching_smh_does_not_raise_single_position_ceiling(setup):
+    bars, population, risk, costs = setup
+    acc = run(setup)
+    buy = next(e for e in acc.events if e.get("side") == "buy")
+    buy["qty"] = 20  # synthetic reference that cannot fit unchanged SMH25% cap
+    _, ctx = context(population)
+    curve, reason = accounts.smh_curve(acc, bars, DAYS, ctx, risk=risk, costs=costs)
+    assert curve is None
+    assert reason == "smh_matching_exceeds_unchanged_capital_or_position_cap"
+
+
+def test_stop_first_native_label_uses_conservative_session_clock(setup):
+    bars, population, risk, costs = setup
+    bars["AMD"].low[INDEX + 1], bars["AMD"].high[INDEX + 1] = 90.0, 130.0
+    (result,) = native.isolated_labels(population.opportunities, bars, DAYS, risk, costs)
+    account = run(setup)
+    sell = next(e for e in account.events if e.get("side") == "sell")
+    assert sell["reason"] == "stop"
+    assert sell["clock"] == "intrabar"
+    assert result.label.outcome_end == CAL.session_close(DAYS[INDEX + 1])
+    assert not result.label.profitable
+
+
+def test_entry_through_level_waits_for_next_open(setup):
+    bars, *_ = setup
+    set_bar(bars["AMD"], INDEX + 1, 90.0)
+    account = run(setup)
+    sell = next(e for e in account.events if e.get("side") == "sell")
+    assert sell["reason"] == "entry_through_level"
+    assert sell["session"] == DAYS[INDEX + 2].isoformat()
+
+
+def test_missing_held_path_blocks_account_and_remains_unlabelled(setup):
+    bars, population, risk, costs = setup
+    for field in h6.FIELDS:
+        getattr(bars["AMD"], field)[INDEX + 2] = np.nan
+    with pytest.raises(native.NativeAccountingUnavailableError):
+        run(setup)
+    (result,) = native.isolated_labels(population.opportunities, bars, DAYS, risk, costs)
+    assert result.disposition == "missing_outcome"
+    assert result.label is None
+
+
+def test_incomplete_hold_never_creates_training_outcome(setup):
+    bars, population, risk, costs = setup
+    short = {s: h6.Bars(*(getattr(b, k)[: INDEX + 2] for k in h6.FIELDS)) for s, b in bars.items()}
+    (result,) = native.isolated_labels(
+        population.opportunities, short, DAYS[: INDEX + 2], risk, costs
+    )
+    assert result.disposition == "incomplete"
+    assert result.label is None
+
+
+def test_data_expenses_are_debited_once_and_can_block_entries(setup):
+    regular, debited = run(setup), run(setup, expense=0.1)
+    assert regular.cash - debited.cash == pytest.approx(0.6)
+    assert not any(e.get("side") == "buy" for e in run(setup, expense=60.0).events)
+
+
+def test_drawdown_latch_survives_recovery_and_daily_loss_clears(setup):
+    bars, population, risk, costs = setup
+    later = candidate(DAYS[INDEX + 1])
+    second = inputs.prepare([later], bars, DAYS).opportunities[0]
+    for cash, expected in ((4700.0, False), (4900.0, True)):
+        acc = native.NativeAccount(
+            [*population.opportunities, second],
+            [o.decision.event_id for o in (*population.opportunities, second)],
+            risk,
+            costs,
+        )
+        acc.cash = cash
+        for j in (INDEX, INDEX + 1):
+            if j == INDEX + 1 and cash == 4700.0:
+                acc.cash = 6000.0
+            acc.step(
+                DAYS[j],
+                native.rows_at(bars, j),
+                {s: native.atr_at(b, j) for s, b in bars.items()},
+                0.0,
+            )
+            if j == INDEX:
+                assert not acc.entries
+        assert bool(acc.entries) == expected
+
+
+def context(population, expense=0.0):
+    start = datetime(2024, 1, 1, tzinfo=ZoneInfo("America/New_York"))
+    end = start.replace(day=18)
+    selection = meta.walk_forward(population.decisions, [], start, end)
+    days = tuple(CAL.sessions_in_range(start.date(), end.date() - timedelta(days=1)))
+    return selection, meta.ComparisonContext(
+        selection_sha256=selection["selection_sha256"],
+        decision_population_sha256=selection["decision_population_sha256"],
+        source_manifest_sha256="1" * 64,
+        specification_sha256="2" * 64,
+        risk_profile_sha256="3" * 64,
+        costs_sha256="4" * 64,
+        transaction_cost_bps=10,
+        initial_equity=5000.0,
+        sessions=days,
+        daily_data_expense=(expense,) * len(days),
+    )
+
+
+def test_seven_arm_comparison_uses_native_curves_and_retains_abstention(setup):
+    bars, population, risk, costs = setup
+    selection, ctx = context(population, 0.01)
+    report = accounts.replay_comparison(
+        population, selection, ctx, bars, DAYS, risk=risk, costs=costs
+    )
+    assert not report["unavailable"]
+    assert report["report"]["accounts"]["binding"] == "matched_selection_and_period"
+    assert report["curves"]["logistic"].selected_event_ids == ()
+    assert report["curves"]["logistic"].gross_exposure == (0.0,) * len(ctx.sessions)
+    assert report["curves"]["cash"].equity[-1] == 5000.0
+    assert report["curves"]["rules"].transaction_costs != (0.0,) * len(ctx.sessions)
+
+
+def test_intrabar_smh_price_is_unavailable_instead_of_same_day_close(setup):
+    bars, population, risk, costs = setup
+    bars["AMD"].low[INDEX + 1] = 90.0
+    selection, ctx = context(population)
+    result = accounts.replay_comparison(
+        population, selection, ctx, bars, DAYS, risk=risk, costs=costs
+    )
+    assert result["report"] is None
+    assert result["unavailable"] == {"smh": "smh_intrabar_exit_clock_unknown"}
+    assert "rules" in result["curves"]
+
+
+def test_zero_expense_etf_adapter_equals_unchanged_replay(setup):
+    bars, population, risk, costs = setup
+    _, ctx = context(population)
+    curve = accounts.etf_curve(bars, DAYS, ctx, risk=risk, costs=costs)
+    frames = {
+        s: pd.DataFrame(
+            {k: getattr(bars[s], k) for k in h6.FIELDS},
+            index=pd.DatetimeIndex(DAYS, name="session", dtype="datetime64[ns]"),
+        )
+        for s in ("SPY", "QQQ", "IWM")
+    }
+    expected = etf_replay(frames, ctx.sessions[0], ctx.sessions[-1], risk, costs)
+    assert curve.equity[1:] == tuple(r["equity"] for r in expected["equity_curve"])
+
+
+def test_wrong_risk_or_fee_settings_and_tampered_feature_population_refuse(setup):
+    bars, population, risk, costs = setup
+    with pytest.raises(ValueError, match="unchanged 5k"):
+        native.validate_settings(risk.model_copy(update={"max_positions": 2}), costs)
+    with pytest.raises(ValueError, match="zero fixed fees"):
+        native.validate_settings(risk, costs.model_copy(update={"commission_per_order": 1.0}))
+    o = population.opportunities[0]
+    altered = replace(o, decision=replace(o.decision, values=(-10.0, *o.decision.values[1:])))
+    bad = inputs.NativePopulation((altered,), population.dispositions)
+    selection, ctx = context(population)
+    with pytest.raises(ValueError, match="population"):
+        accounts.replay_comparison(bad, selection, ctx, bars, DAYS, risk=risk, costs=costs)
+
+
+def test_full_sample_partial_quarter_keeps_frozen_november_end():
+    from semiedge.research.peer_filter import Decision
+
+    zone = ZoneInfo("America/New_York")
+    start = datetime(2026, 10, 1, tzinfo=zone)
+    end = datetime(2026, 11, 28, tzinfo=zone)
+    before = Decision(
+        "in-window",
+        "peer_earnings_v1",
+        CAL.session_close(date(2026, 11, 27)) + timedelta(minutes=15),
+        start,
+        start,
+        (1.0,) * 8,
+    )
+    after = replace(
+        before,
+        event_id="out-of-window",
+        decision_at=CAL.session_close(date(2026, 11, 30)) + timedelta(minutes=15),
+    )
+    result = meta.walk_forward([before, after], [], start, end)
+    assert [r["event_id"] for r in result["decisions"]] == ["in-window"]
+    assert datetime.fromisoformat(result["folds"][0]["end"]) == end
+    assert (
+        result["folds"][0]["fit_cutoff"]
+        == meta.filter_model._boundaries(start)[1].astimezone(ZoneInfo("UTC")).isoformat()
+    )
