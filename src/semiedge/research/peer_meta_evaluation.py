@@ -30,7 +30,7 @@ def walk_forward(
 ) -> dict[str, Any]:
     """Retain every evaluation decision; pass only earlier-quarter labels into each fit."""
     filter_model._boundaries(start)
-    filter_model._boundaries(end)
+    _evaluation_end(end)
     if start >= end:
         raise ValueError("evaluation interval must contain complete calendar quarters")
     ids = {row.event_id: row for row in decisions}
@@ -50,7 +50,8 @@ def walk_forward(
     selected: dict[str, list[str]] = {k: [] for k in ("unfiltered", "rules", "sector", "logistic")}
     while quarter < end:
         _, _, next_quarter = filter_model._boundaries(quarter)
-        test = [row for row in ordered if quarter <= row.decision_at < next_quarter]
+        fold_end = min(next_quarter, end)
+        test = [row for row in ordered if quarter <= row.decision_at < fold_end]
         history = [row for row in labels if row.decision.decision_at < quarter]
         # No current-quarter outcome/label is passed into this function.
         fit = filter_model.fit_predict(history, test, quarter)
@@ -69,7 +70,7 @@ def walk_forward(
         folds.append(
             {
                 "start": quarter.astimezone(UTC).isoformat(),
-                "end": next_quarter.astimezone(UTC).isoformat(),
+                "end": fold_end.astimezone(UTC).isoformat(),
                 **fit,
             }
         )
@@ -299,6 +300,13 @@ def _reportable(folds: Sequence[Mapping[str, Any]]) -> bool:
     )
 
 
+def _evaluation_end(end: datetime) -> None:
+    filter_model._aware((end,))
+    local = end.astimezone(ZoneInfo("America/New_York"))
+    if local.time().isoformat() != "00:00:00":
+        raise ValueError("evaluation ends at New York midnight")
+
+
 def _validate_predictions(fit: Mapping[str, Any], test: Sequence[filter_model.Decision]) -> None:
     predictions = fit["predictions"]
     ids = [p["event_id"] for p in predictions]
@@ -361,7 +369,7 @@ def assemble_report(
     start = datetime.fromisoformat(selection["start"])
     end = datetime.fromisoformat(selection["end"])
     filter_model._boundaries(start)
-    filter_model._boundaries(end)
+    _evaluation_end(end)
     expected_sessions = tuple(
         TradingCalendar("XNYS").sessions_in_range(
             start.astimezone(ZoneInfo("America/New_York")).date(),

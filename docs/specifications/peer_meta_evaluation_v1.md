@@ -58,3 +58,11 @@ Common feature failures are counted once before every model arm. Runtime depende
 checks occur before sample minima and record numpy/pandas/scipy/sklearn versions.
 These fingerprints detect inconsistent or altered records; they do not authenticate
 the producer. Genuine source manifests and reviewed executable labels remain required.
+
+Pre-outcome native-adapter integration (#264): the final interval may end at New
+York midnight inside a calendar quarter. This preserves the already fixed
+exclusive2026-11-28 sample end. Fit remains at the quarter start, with identical
+features, training/embargo/minima and costs; later-quarter decisions are not passed
+to the fit/prediction call. The partial final interval is shared by all account
+arms, rather than shortening to September or extending to December. Complete
+quarter evaluations continue unchanged.
