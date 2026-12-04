@@ -46,10 +46,14 @@ def run(data_dir: Path, start: date, end: date, command: str) -> dict[str, Any]:
     costs = load_backtest_settings(ROOT / "config").costs
     if costs.slippage_bps != 10:
         raise ValueError("frozen baseline requires 10 bps per side")
+    if any((costs.commission_per_share, costs.commission_per_order, costs.sell_fee_rate)):
+        raise ValueError("frozen baseline requires zero commissions and fees")
     frames, manifest = {}, {}
     store = ParquetBarStore(data_dir)
     for symbol in SYMBOLS:
         path = data_dir / "raw/bars/daily/feed=sip/adjustment=split" / f"{symbol}.parquet"
+        if store._path(symbol, DataFeed.SIP, Adjustment.SPLIT) != path.resolve():
+            raise ValueError("hashed input path differs from the store read path")
         if not path.is_file():
             raise ValueError(
                 f"missing required input: {symbol} Alpaca SIP split-adjusted daily bars"

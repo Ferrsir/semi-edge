@@ -201,6 +201,26 @@ def test_ranked_entry_limits_reserve_aggregate_gross_capacity(account):
     )
 
 
+def test_daily_loss_blocks_entries_and_recovers_next_session(account):
+    account.cash = 4800.0
+    account.close_session(DAY, _rows(_row(atr14=0.1)), decide=True)
+    assert any(e["reason"] == "daily_loss_halt" for e in account.events)
+    assert not account.entries
+    assert not account.latched  # daily halt is recomputed; it is not a permanent latch
+    account.close_session(DAYS[221], _rows(_row(atr14=0.1)), decide=True)
+    assert account.entries
+
+
+def test_drawdown_latch_survives_equity_recovery(account):
+    account.cash = 4700.0
+    account.close_session(DAY, _rows(_row(atr14=0.1)), decide=True)
+    assert any(h.kind is HaltKind.DRAWDOWN for h in account.latched)
+    account.cash = 6000.0
+    account.close_session(DAYS[221], _rows(_row(atr14=0.1)), decide=True)
+    assert any(h.kind is HaltKind.DRAWDOWN for h in account.latched)
+    assert not account.entries
+
+
 def test_replay_is_deterministic_and_future_prices_do_not_change_prior_equity(account):
     frames = {s: _frame() for s in SYMBOLS}
     a = replay(frames, DAYS[199], DAYS[230], account.risk, account.costs)

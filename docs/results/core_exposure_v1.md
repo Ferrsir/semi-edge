@@ -23,6 +23,13 @@ claim that every reader has access to those files.
 The original report records engine commit `9852c62` (before a subsequent board-only merge).
 Report SHA-256: `25994eda1e3324d0cbd87dcb96452857c9f5f5822feac6d0b657b9f375109fc1`.
 
+Review provenance check: `git diff --stat 9852c62 c727e33 -- src/semiedge config
+pyproject.toml uv.lock docs/specifications/core_exposure_v1.md` has no output.
+The reviewed pre-fix engine/config therefore matches the original report. Subsequent
+review changes add synthetic halt regressions and refusal guards for nonzero fees
+and a mismatched store path; they do not replace or recalculate this frozen result.
+The original command and engine commit above remain the reproduction authority.
+
 ## Data and fixed assumptions
 
 - SPY, QQQ, IWM; Alpaca SIP **split-adjusted price-return** daily bars, no dividends.

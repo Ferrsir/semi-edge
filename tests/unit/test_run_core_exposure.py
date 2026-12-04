@@ -48,3 +48,23 @@ def test_future_end_is_rejected(monkeypatch, tmp_path):
     monkeypatch.setattr(runner, "_git", _clean_git)
     with pytest.raises(ValueError, match="completed session"):
         runner.run(tmp_path, date(2024, 1, 2), date(2099, 1, 1), "offline test")
+
+
+@pytest.mark.parametrize("field", ["commission_per_share", "commission_per_order", "sell_fee_rate"])
+def test_nonzero_fees_are_refused_before_data(monkeypatch, tmp_path, field):
+    monkeypatch.setattr(runner, "_git", _clean_git)
+    costs = runner.load_backtest_settings(runner.ROOT / "config").costs
+    monkeypatch.setattr(
+        runner,
+        "load_backtest_settings",
+        lambda *_: SimpleNamespace(costs=costs.model_copy(update={field: 0.01})),
+    )
+    with pytest.raises(ValueError, match="zero commissions and fees"):
+        runner.run(tmp_path, date(2024, 1, 2), date(2024, 1, 3), "offline test")
+
+
+def test_store_path_mismatch_is_refused_before_read(monkeypatch, tmp_path):
+    monkeypatch.setattr(runner, "_git", _clean_git)
+    monkeypatch.setattr(runner.ParquetBarStore, "_path", lambda *_: tmp_path / "wrong.parquet")
+    with pytest.raises(ValueError, match="store read path"):
+        runner.run(tmp_path, date(2024, 1, 2), date(2024, 1, 3), "offline test")
