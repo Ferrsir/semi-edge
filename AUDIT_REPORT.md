@@ -1051,3 +1051,12 @@ original source digest and exclusion inputs and compare them to selection. Nativ
 replay derives those from the retained population. This verifies consistency,
 not external truth; fitter probabilities are explicitly asserted, not refitted.
 Genuine #262 evidence and remaining #260 prerequisites continue to block real use.
+# Price-only protocol review (#255), 2026-12-04
+
+F-1146 (P3, clarified before implementation): local Claude Pro docs-only review
+of f4ac086 requested explicit base-versus-stress label costs, fee/slippage
+attribution, end-of-data entry censoring and final fold boundary. The freeze now
+defines 10 bps net classes, separate 20 bps stress, zero fees, censored/unlabelled
+last-session entries and min(next quarter, final boundary), with missing source
+and warm-up/availability coverage diagnostics. No new real count or outcome exists.
+

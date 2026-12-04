@@ -22,6 +22,8 @@ without dividends. No new acquisition, no mixing dividend-adjusted ETF files and
 no expansion to X60/Y60 or a different dip universe after counts. Use XNYS sessions
 2016-01-04 through 2026-11-13 inclusive. Preserve missing/placeholder bars as missing.
 Core's newer isolated snapshot is not spliced into the older common stock period.
+Missing core files/history in that common cache is an explicit coverage blocker;
+never substitute the newer snapshot or silently drop a required core symbol.
 Warm-up uses only earlier bars inside this interval; insufficient history excludes
 the candidate with a reason, never a shorter indicator or backfill.
 
@@ -38,7 +40,10 @@ fill-time resizing. Each candidate is an independent USD5000 account, whole shar
 the unchanged 1% risk/25% allocation budget and ADR-019 full-size next-open price
 cap. Quantity is fixed at decision close. An unaffordable/over-cap fill expires;
 never resize at the observed open. Costs are10bps/side and separate20bps stress,
-zero fixed fees. Net PnL includes adverse fill costs once. Gross, fee, slippage,
+zero fees: the 10/20 bps is adverse fill-price slippage, not an additional fee.
+The base label is (net PnL at 10 bps per side > 0); 20 bps outcomes are separate
+stress diagnostics and never replace the training classes. Net PnL includes
+adverse fill costs once. Gross, fee, slippage,
 net cashflows and exact cost artifact identity must reconcile independently.
 
 Native stop/target/trailing/bounce/trend/time rules remain member-specific. Stop
@@ -47,6 +52,8 @@ the next session. Preserve dip's invalid-entry cancellation and baseline's
 entry-through-level recovery. Missing required held bars or exit prices makes a
 counterfactual unscorable; no stale marks, invented fills or favourable exits.
 End-of-data open trades are right-censored, not losing/winning/zero labels.
+An entry with no next session in the frozen data is `unfillable_end_of_data`,
+also censored and unlabeled; it is not an over-cap expiry or zero-return trade.
 Only a completed filled round-trip can have a Boolean label; ties are class0.
 Outcome availability is conservatively exit-session close+15minutes, even for an
 open/intrabar exit. A label's decision must match the original candidate exactly.
@@ -73,13 +80,18 @@ initialization with a shorter finite information window. Future bars may affect
 labels only, never the decision, feature vector or predeclared cap.
 
 At NY quarter-start fit time, use exactly the preceding three calendar years of
-decisions. The embargo cutoff is the open of the20th prior XNYS session. Exclude
+decisions, [quarter_start minus3calendar years, embargo_cutoff). Warm-up can
+reduce usable coverage in early folds; report that loss explicitly. The embargo
+cutoff is the open of the20th prior XNYS session. Exclude
 decisions, outcomes or label availability at/after that cutoff; require outcome
 availability strictly before cutoff. Purge any train information/outcome interval
 overlapping the evaluation decision period [quarter_start, fold_end). Shared
 strictly past price-history inputs alone are not a train/test label overlap;
 otherwise an expanding Wilder initialization would purge every historical row.
 This follows the parent's evaluation-interval rule; no unseen label is admitted.
+Here fold_end=min(next NY quarter start, final evaluation boundary), including
+the exact truncated final quarter. Report unavailable-outcome counts per member
+so the preferential availability of short-duration labels remains visible.
 Report each
 reason and the exact used training IDs. Fit itself sees no future class, PnL or
 future censoring disposition. As-of reports count pending/unobservable candidates
@@ -129,7 +141,7 @@ Start is the first complete XNYS session strictly after that freeze and after ev
 inspected session. End is exactly its120th session, including start as session1.
 Evaluate marked account equity there without extending for unfinished trades;
 only completed filtered round-trips within the window count toward150 trades.
-Missed trade count means INCONCLUSIVE. The fixed paired20-session moving-block
+Fewer than150 completed trades means INCONCLUSIVE. The fixed paired20-session moving-block
 bootstrap uses10000 draws/seed20261203 and the5th percentile one-sided lower bound;
 sample whole aligned session blocks across all arms, never independent trade rows.
 All parent gates remain, with no calendar extension, reset or refit based on results.
@@ -142,3 +154,8 @@ and review a source-bound coverage runner before reading actual counts/labels.
 Measure coverage first; train only when protocol, controls, adapters, provenance
 and sample minima all pass. Preserve every abstention and incomplete result. A
 coverage report or source snapshot is never a real-input approval or strategy PASS.
+
+Pre-implementation review clarification (F-1146): explicitly fix 10 bps net labels
+versus separately reported 20 bps stress, zero-fee/adverse-price cost attribution,
+censored final-session entries and the truncated fold boundary before coverage.
+No actual count, label, model or return preceded these clarifications.
