@@ -1,0 +1,245 @@
+"""Quarterly meta-filter assembly and matched-account reporting; no replay or market I/O."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from collections.abc import Mapping, Sequence
+from datetime import date, datetime
+from typing import Any, Literal, Self
+
+import numpy as np
+from pydantic import Field, model_validator
+
+from semiedge.data.calendar import TradingCalendar
+from semiedge.research import peer_filter as filter_model
+from semiedge.research.peer_earnings import EvidenceModel
+
+ARMS = frozenset(("cash", "smh", "etf_replay", "unfiltered", "rules", "sector", "logistic"))
+
+
+def walk_forward(
+    decisions: Sequence[filter_model.Decision],
+    labels: Sequence[filter_model.Labelled],
+    start: datetime,
+    end: datetime,
+) -> dict[str, Any]:
+    """Retain every evaluation decision; pass only earlier-quarter labels into each fit."""
+    filter_model._boundaries(start)
+    filter_model._boundaries(end)
+    if start >= end:
+        raise ValueError("evaluation interval must contain complete calendar quarters")
+    ids = {row.event_id: row for row in decisions}
+    if len(ids) != len(decisions):
+        raise ValueError("duplicate decision identity")
+    labelled = {row.decision.event_id: row for row in labels}
+    if len(labelled) != len(labels):
+        raise ValueError("duplicate label identity")
+    if any(ids.get(key) != row.decision for key, row in labelled.items()):
+        raise ValueError("label and decision feature/clock evidence mismatch")
+    ordered = sorted(decisions, key=lambda r: (r.decision_at, r.event_id))
+    folds, audit = [], []
+    quarter = start
+    selected: dict[str, list[str]] = {k: [] for k in ("unfiltered", "rules", "sector", "logistic")}
+    while quarter < end:
+        _, _, next_quarter = filter_model._boundaries(quarter)
+        test = [row for row in ordered if quarter <= row.decision_at < next_quarter]
+        history = [row for row in labels if row.decision.decision_at < quarter]
+        # No current-quarter outcome/label is passed into this function.
+        fit = filter_model.fit_predict(history, test, quarter)
+        predictions = {r["event_id"]: r for r in fit["predictions"]}
+        folds.append({"start": quarter.isoformat(), "end": next_quarter.isoformat(), **fit})
+        for row in test:
+            prediction = predictions[row.event_id]
+            gates = {
+                "unfiltered": True,
+                "rules": row.values[0] > 0 and row.values[1] > 0,
+                "sector": row.values[2] > 0,
+                "logistic": prediction["accept"],
+            }
+            for arm, accept in gates.items():
+                if accept:
+                    selected[arm].append(row.event_id)
+            audit.append(
+                {
+                    "event_id": row.event_id,
+                    "decision_at": row.decision_at.isoformat(),
+                    "gates": gates,
+                    "probability": prediction["probability"],
+                    "abstained": prediction["abstained"],
+                    "abstention_reason": fit["reason"],
+                }
+            )
+        quarter = next_quarter
+    population = [
+        {
+            "event_id": r.event_id,
+            "strategy": r.strategy,
+            "decision_at": r.decision_at.isoformat(),
+            "information_start": r.information_start.isoformat(),
+            "features_available_at": r.features_available_at.isoformat(),
+            "values": r.values,
+        }
+        for r in ordered
+        if start <= r.decision_at < end
+    ]
+    digest = hashlib.sha256(
+        json.dumps(
+            population,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode()
+    ).hexdigest()
+    return {
+        "decision_population_sha256": digest,
+        "selected_ids": selected,
+        "folds": folds,
+        "decisions": audit,
+        "note": "entry selections only; executable account replay still required",
+    }
+
+
+class ComparisonContext(EvidenceModel):
+    decision_population_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    specification_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    risk_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    costs_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    transaction_cost_bps: Literal[10, 20]
+    initial_equity: float = Field(ge=5000.0, le=5000.0)
+    sessions: tuple[date, ...]
+    daily_data_expense: tuple[float, ...]
+
+    @model_validator(mode="after")
+    def complete(self) -> Self:
+        if not self.sessions or self.sessions != tuple(
+            TradingCalendar("XNYS").sessions_in_range(self.sessions[0], self.sessions[-1])
+        ):
+            raise ValueError("common account calendar must be complete ordered XNYS sessions")
+        if len(self.daily_data_expense) != len(self.sessions) or any(
+            x < 0 for x in self.daily_data_expense
+        ):
+            raise ValueError("complete nonnegative data-expense schedule required")
+        return self
+
+
+class AccountCurve(EvidenceModel):
+    context: ComparisonContext
+    selected_event_ids: tuple[str, ...] = ()
+    # Already net of transaction costs and these data-expense debits. No second subtraction.
+    equity: tuple[float, ...]
+    gross_exposure: tuple[float, ...]
+    transaction_costs: tuple[float, ...]
+    data_expense: tuple[float, ...]
+
+    @model_validator(mode="after")
+    def accounting_shape(self) -> Self:
+        if len(set(self.selected_event_ids)) != len(self.selected_event_ids):
+            raise ValueError("duplicate selected event identity in account replay")
+        n = len(self.context.sessions)
+        if len(self.equity) != n + 1 or self.equity[0] != self.context.initial_equity:
+            raise ValueError("account curve needs initial equity plus every session mark")
+        if any(
+            len(x) != n for x in (self.gross_exposure, self.transaction_costs, self.data_expense)
+        ):
+            raise ValueError("account cost/exposure schedule does not align with sessions")
+        if any(
+            x < 0
+            for values in (
+                self.equity,
+                self.gross_exposure,
+                self.transaction_costs,
+                self.data_expense,
+            )
+            for x in values
+        ):
+            raise ValueError("negative equity, costs or gross exposure")
+        if any(a == 0 and b != 0 for a, b in zip(self.equity[:-1], self.equity[1:], strict=True)):
+            raise ValueError("a zero-equity account cannot resurrect")
+        return self
+
+
+def _daily(curve: AccountCurve) -> np.ndarray:
+    equity = np.asarray(curve.equity)
+    returns = np.zeros(len(equity) - 1)
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        np.divide(equity[1:] - equity[:-1], equity[:-1], out=returns, where=equity[:-1] > 0)
+    if not np.isfinite(returns).all():
+        raise ValueError("nonfinite derived account return")
+    return returns
+
+
+def _bound(differences: np.ndarray) -> float | None:
+    n = len(differences)
+    if n < 20:
+        return None
+    rng = np.random.default_rng(20261203)
+    values = np.empty(10_000)
+    for j in range(len(values)):
+        starts = rng.integers(0, n - 19, math.ceil(n / 20))
+        pick = (starts[:, None] + np.arange(20)[None, :]).ravel()[:n]
+        values[j] = differences[pick].mean()
+    return float(np.percentile(values, 5, method="linear"))
+
+
+def compare_accounts(curves: Mapping[str, AccountCurve]) -> dict[str, Any]:
+    """Compare supplied, already-net replay equity; never construct a replay from event returns."""
+    if set(curves) != ARMS:
+        raise ValueError("all seven comparator arms are required")
+    context = curves["rules"].context
+    if any(curve.context != context for curve in curves.values()):
+        raise ValueError("account arms have mismatched period, risk, data or cost context")
+    for name, curve in curves.items():
+        expected = (0.0,) * len(context.sessions) if name == "cash" else context.daily_data_expense
+        if curve.data_expense != expected:
+            raise ValueError("account data-expense schedule mismatch")
+    cash = curves["cash"]
+    if any(x != context.initial_equity for x in cash.equity) or any(
+        x != 0 for values in (cash.gross_exposure, cash.transaction_costs) for x in values
+    ):
+        raise ValueError("cash baseline must be zero-interest cash without trades")
+    summaries = {}
+    daily = {}
+    for name, curve in curves.items():
+        equity = np.asarray(curve.equity)
+        daily[name] = _daily(curve)
+        summaries[name] = {
+            "net_return": float(equity[-1] / equity[0] - 1),
+            "max_drawdown": float(np.min(equity / np.maximum.accumulate(equity) - 1)),
+            "average_gross_exposure": float(np.mean(curve.gross_exposure)),
+            "transaction_cost_total": float(sum(curve.transaction_costs)),
+            "data_expense_total": float(sum(curve.data_expense)),
+        }
+    pairs = {}
+    for baseline in sorted(ARMS - {"logistic"}):
+        differences = daily["logistic"] - daily[baseline]
+        pairs[baseline] = {
+            "incremental_net_return": summaries["logistic"]["net_return"]
+            - summaries[baseline]["net_return"],
+            "mean_paired_session_return": float(differences.mean()),
+            "paired_lower_95": _bound(differences),
+        }
+    return {
+        "context": context.model_dump(mode="json"),
+        "arms": summaries,
+        "logistic_minus": pairs,
+        "verdict": "DESCRIPTIVE ONLY",
+        "note": "supplied replay accounting; no new replay, strategy pass or risk certification",
+    }
+
+
+def assemble_report(
+    selection: Mapping[str, Any], curves: Mapping[str, AccountCurve]
+) -> dict[str, Any]:
+    """Bind supplied native replays to the exact shared feature population and entry IDs."""
+    if set(curves) != ARMS:
+        raise ValueError("all seven comparator arms are required")
+    expected_digest = selection["decision_population_sha256"]
+    if any(c.context.decision_population_sha256 != expected_digest for c in curves.values()):
+        raise ValueError("replay does not cover the selected decision population")
+    for arm in ("unfiltered", "rules", "sector", "logistic"):
+        if set(curves[arm].selected_event_ids) != set(selection["selected_ids"][arm]):
+            raise ValueError("replay selected IDs do not match the model arm")
+    return {"selection_audit": dict(selection), "accounts": compare_accounts(curves)}

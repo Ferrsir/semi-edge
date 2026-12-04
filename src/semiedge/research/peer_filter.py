@@ -175,6 +175,11 @@ def fit_predict(
         for r in labels
         if train_start <= r.decision.decision_at < cutoff
         and max(r.outcome_end, r.label_available_at) < cutoff
+        and not any(
+            r.decision.information_start <= other.decision_at
+            and other.information_start <= r.outcome_end
+            for other in candidates
+        )
     ]
     classes = Counter(r.profitable for r in train)
     strategies = Counter(r.decision.strategy for r in train)
