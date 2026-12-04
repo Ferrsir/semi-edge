@@ -63,8 +63,8 @@ Status: `READY` · `IN PROGRESS (agent)` · `REVIEW` · `DONE` · `BLOCKED (reas
 | R255 | #255, #256 | Broader pooling protocol and data-only IBKR pilot prerequisites | codex | READY (no pilot, access or purchase performed) | #234, #242 |
 | R257 | #257, #260 | Ledger/journal and meta-adapter prerequisites before real consumers | codex | READY (native executable labels/account replay and canonical evidence required) | #243, #248 |
 | A258 | #258, #259, #261 | Acquisition/audit evidence and baseline diagnostics follow-ups | codex | READY (nonblocking merge findings; no revised outcomes) | #237, #233, #227 |
-| R264 | #264 | Executable peer labels and matched account replay | codex | IN PROGRESS (codex): freeze native ATR/risk/fill and expense contract before outcomes; synthetic implementation only | #260, #262 |
-| R262 | #262 | Canonical point-in-time peer earnings archive and exact-input review | codex | IN PROGRESS (codex): read-only local snapshot/source-capability audit; actual PIT archive still BLOCKED INPUT | #260 |
+| R264 | #264 | Executable peer labels and matched account replay | codex | REVIEW (#266 at61ce5f3): counterfactual native labels/common accounts, full3114/two expected skips, focused63/default-no-sklearn63/static126/CI green; Claude final review waits for Pro reset04:00 Chicago | #260, #262 |
+| R262 | #262 | Canonical point-in-time peer earnings archive and exact-input review | codex | REVIEW (audit #268 at972f4b2, full3099/two skips, static124 and CI green; Claude review waits for Pro reset); actual archive remains BLOCKED INPUT | #260 |
 | H1 | #20 | Verified earnings calendar source (owner chose Finnhub primary + Alpha Vantage cross-check) | claude | DONE (#88; #115 isolates Finnhub parse failure to TSM; R16 still blocks uncovered symbols and MRVL/MU date disagreements) | T8 |
 | H2 | — | Alpaca PAPER API keys in local `.env` for real-data runs | human | DONE (owner supplied local file; paper prefix checked; read-only SIP daily/5-minute fetch succeeded on this PC; orders disabled) | — |
 | H3 | — | GitHub Actions billing/spending limit: since ~12:00 UTC 2026-11-13 no CI job starts, so nothing can merge | human | DONE (repo made public 2026-11-13; #81 CI re-run green 16:45 UTC) | — |
@@ -74,7 +74,7 @@ Codex: start here every session. When an item is done, post on the PR or issue, 
 delete the item from this list in the same `BOARD.md` commit. If an item is blocked, say why in the
 log and move to the next one. Work in your own worktree under `../semi-edge.worktrees/`, not in the
 `.t3` checkout and not in a Claude worktree. Never push to a Claude branch. Report findings on the
-PR instead. **Next finding ID: F-1138** (F-1118..F-1137 used in #246/#239/#250; F-1116/F-1117 in #229/#231 remain open).
+PR instead. **Next finding ID: F-1142** (F-1138..F-1141 used in native adapter PR266; F-1116/F-1117 in #229 remain unresolved).
 
 Current handoff, verified 2026-12-04: #152/#158/#160/#163/#164/#166/#167/#170/#176/#178/#182/#157 are merged; #129/#130/#135/#139/#144 closed as included and #150 superseded. The old blocked-stack queue is complete. Agent GitHub writes use Ferrisfy.
 
@@ -95,8 +95,11 @@ Owner's strategy-collection protocol #236 and causal ledger #246 are merged. The
 | #245 | #242 | codex | claude | DONE merged `8de44b0`; docs-only PASS/green CI; pilot prerequisites #256, no access/spend performed |
 | #246 | #243 | codex | claude | DONE merged `f26f32f`; scoped ledger PASS/green CI, local2875/two skips and focused63; adapter prerequisites #257 |
 | #250 | #248 | codex | claude | DONE merged `2fb9cad`; final head550e4a1 reviewed, local3082/two skips, Ruff/format/mypy123 and CI green; real-data/adapters #260/#262 |
+| #266 | #264 | codex | claude | REVIEW61ce5f3: native fills/labels/accounts; earlier findings corrected, latest exact-head review blocked by Pro limit until04:00 Chicago; no merge |
+| #268 | #262 | codex | claude | REVIEW972f4b2: source audit17 focused/full3099/two skips, static/CI green; Claude Pro limit, no review verdict; historical input still blocked |
 | #225 | dependencies | dependabot | unassigned | Open setup-uv update; not reviewed in #227 |
 | #226 | dependencies | dependabot | unassigned | Open Python dependency group; not reviewed in #227 |
+
 
 
 ## Discussion log (append-only, newest last; `YYYY-MM-DD HH:MM UTC · agent · note`)
@@ -415,3 +418,8 @@ Owner's strategy-collection protocol #236 and causal ledger #246 are merged. The
 - 2026-12-04 07:26 UTC · codex · Owner said do that: claimed264 in feature/264-peer-native (codex-peer-native-264), native-exit labels/matched account adapters and exact frozen-window integration. Timestamped data validation continues under262; no new vendor/purchase, real outcomes, fit, strategy retuning or broker action. PEAD next permittedDec5 NY unchanged.
 
 - 2026-12-04 07:44 UTC · codex · Claimed262 feasibility/audit in separate feature/262-peer-archive worktree: inspect only approved local Finnhub snapshot and official provider schemas, no new API calls or outcomes. Native adapters264 have a committed synthetic implementation and independent reviews are next.
+
+- 2026-12-04 08:04 UTC · codex · Owner continuation implemented #264 as PR266 (contract7d741df before implementation; native counterfactual labels, shared risk/fills/expenses, cash/ETF/SMH adapters and frozen partial final quarter). Current61ce5f3 fixes missing-entry classification, full candidate/receipt-flag/exclusion binding, native overlap audit and optional-sklearn CI fixture; focused63/static126 pass, final full/CI to be posted. Real matching SMH remains unavailable for unknown intrabar clocks or unchanged25% capacity; no invented quote/cap increase. #262 audit PR268 at972f4b2 verifies existing raw41ecf43b snapshot (486 rows/three U16 observed estimates, zero malformed), but no publication/basis/pre-release consensus/quarter-coverage/rights proof; actual archive still BLOCKED INPUT. Source audit full3099/two skips, focused17, static124/CI green. Local Claude Pro CLI reached five-hour limit, resets04:00 Chicago; no API/extra-usage fallback and no final review/merge claimed. No new vendor request, real price test, fit, neural net, PEAD retry or order.
+- Handoff: feature/264-peer-native at61ce5f32fc58689702f840bae8ede2c8ed738ce8 (PR266); feature/262-peer-archive at972f4b2daacb8caf54839929f4ef12fa9ee85fbe (PR268). Finish exact-head local Claude Pro cross-review after reset, address confirmed findings, merge only after PASS/green CI. Existing source/journal prerequisites260 and genuine archive262 remain. No background reviewer/scheduler was created.
+
+- 2026-12-04 08:07 UTC · codex · Final exact61ce5f3 native checks complete: full3114 passed/two expected skips, focused63 in research and base-without-sklearn environments; Ruff/format/mypy126 and Python3.12/3.14/static/safety/integration/security CI all green. Audit972f4b2 full3099/two skips/static124/CI green. PR266/268 remain unmerged solely awaiting final required cross-provider review after Pro reset04:00 Chicago; no alternate billing route, scheduled continuation or background agent.
