@@ -248,6 +248,8 @@ def _bind(
     costs: CostSettings,
 ) -> None:
     meta._validate_selection(selection)
+    if population.source_population_sha256 != selection["source_population_sha256"]:
+        raise ValueError("native full source population differs from model evidence")
     if not selection["reportable"] or context.selection_sha256 != selection["selection_sha256"]:
         raise ValueError("native replay requires reportable exact selection binding")
     if costs.slippage_bps != context.transaction_cost_bps:

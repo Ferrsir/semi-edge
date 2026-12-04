@@ -253,7 +253,12 @@ def context(population, expense=0.0):
     start = datetime(2024, 1, 1, tzinfo=ZoneInfo("America/New_York"))
     end = start.replace(day=18)
     selection = meta.walk_forward(
-        population.decisions, [], start, end, population.feature_exclusions
+        population.decisions,
+        [],
+        start,
+        end,
+        population.feature_exclusions,
+        source_population_sha256=population.source_population_sha256,
     )
     days = tuple(CAL.sessions_in_range(start.date(), end.date() - timedelta(days=1)))
     return selection, meta.ComparisonContext(
@@ -347,7 +352,7 @@ def test_full_sample_partial_quarter_keeps_frozen_november_end():
         event_id="out-of-window",
         decision_at=CAL.session_close(date(2026, 11, 30)) + timedelta(minutes=15),
     )
-    result = meta.walk_forward([before, after], [], start, end)
+    result = meta.walk_forward([before, after], [], start, end, source_population_sha256="a" * 64)
     assert [r["event_id"] for r in result["decisions"]] == ["in-window"]
     assert datetime.fromisoformat(result["folds"][0]["end"]) == end
     assert (
@@ -472,3 +477,16 @@ def test_broken_model_environment_still_blocks_account_reporting(setup, monkeypa
     selection, ctx = context(population)
     with pytest.raises(ValueError, match="reportable"):
         accounts.replay_comparison(population, selection, ctx, bars, DAYS, risk=risk, costs=costs)
+
+
+def test_source_population_binding_retains_unselected_announcer(setup):
+    bars, population, risk, costs = setup
+    full = inputs.prepare([candidate(DAY), candidate(DAY, announcer="INTC")], bars, DAYS)
+    # Dedup winners/features are identical, but the declared source population differs.
+    assert full.decisions == population.decisions
+    assert full.source_population_sha256 != population.source_population_sha256
+    selection, ctx = context(full)
+    with pytest.raises(ValueError, match="full source population"):
+        accounts.replay_comparison(population, selection, ctx, bars, DAYS, risk=risk, costs=costs)
+    reversed_source = inputs.prepare(list(reversed(full.candidates)), bars, DAYS)
+    assert reversed_source.source_population_sha256 == full.source_population_sha256

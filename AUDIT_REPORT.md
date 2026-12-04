@@ -1022,3 +1022,18 @@ reporting. No production dependency guard or model minimum was weakened. ETF
 standalone adapters now also validate cleaned bars; 10/20bps native comparison
 contexts are both exercised. Final exact-head cross-review is pending the owner's
 Claude Pro window reset; no usage/API fallback is authorized.
+# Peer meta audit prerequisites (#260), 2026-12-04
+
+F-1142 (P3, corrected): quarterly assembly trusted the fitter's training count,
+exclusion totals, window clocks and ordered IDs without reconciling the complete
+eligible source labels. Six synthetic altered-audit probes on pre-fix ae9cf4e
+are accepted there and refused after correction. No actual market fit or result
+was produced. The assembly now rechecks IDs/counts/reasons/clocks, retains class
+and identity counts, enforces unchanged fit minima, validates fold prediction and
+runtime consistency, and shows fit status beside account metrics. Full source
+population binding includes unusable receipts and dedup losers; common exclusions
+are canonical. These are consistency checks, not genuine source authentication.
+Contract b4890ca precedes implementation; journal/runtime/source prerequisites in
+#260/#262 remain required before any real consumer. No safety/risk/model setting
+or historical strategy result changed.
+

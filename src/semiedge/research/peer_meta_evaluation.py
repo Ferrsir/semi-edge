@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
@@ -27,9 +29,12 @@ def walk_forward(
     start: datetime,
     end: datetime,
     feature_exclusions: Sequence[filter_model.FeatureExclusion] = (),
+    *,
+    source_population_sha256: str,
 ) -> dict[str, Any]:
     """Retain every evaluation decision; pass only earlier-quarter labels into each fit."""
     filter_model._boundaries(start)
+    _source_hash(source_population_sha256)
     _evaluation_end(end)
     if start >= end:
         raise ValueError("evaluation interval must contain complete calendar quarters")
@@ -56,6 +61,7 @@ def walk_forward(
         # No current-quarter outcome/label is passed into this function.
         fit = filter_model.fit_predict(history, test, quarter)
         _validate_predictions(fit, test)
+        _validate_training(fit, history, test, quarter)
         predictions = {r["event_id"]: r for r in fit["predictions"]}
         used = set(fit.get("training_ids", ()))
         if not used <= {row.decision.event_id for row in history}:
@@ -126,13 +132,14 @@ def walk_forward(
         if any(fold.get("reason") is None for fold in folds)
         else "NO_FITTED_FOLDS",
         "decision_population_sha256": digest,
+        "source_population_sha256": source_population_sha256,
         "common_feature_exclusions": [
             {
                 "event_id": r.event_id,
                 "reason": r.reason,
                 "decision_at": r.decision_at.astimezone(UTC).isoformat(),
             }
-            for r in feature_exclusions
+            for r in sorted(feature_exclusions, key=lambda r: (r.decision_at, r.event_id))
             if start <= r.decision_at < end
         ],
         "selected_ids": selected,
@@ -141,7 +148,100 @@ def walk_forward(
         "note": "entry selections only; executable account replay still required",
     }
     result["selection_sha256"] = _digest(result)
+    _validate_selection(result)
     return result
+
+
+def _source_hash(value: object) -> None:
+    if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
+        raise ValueError("explicit full source population SHA256 required")
+
+
+def _validate_training(
+    fit: dict[str, Any],
+    history: Sequence[filter_model.Labelled],
+    test: Sequence[filter_model.Decision],
+    quarter: datetime,
+) -> None:
+    start, cutoff, _ = filter_model._boundaries(quarter)
+    included, excluded = [], Counter[str]()
+    for row in history:
+        reason = filter_model._training_exclusion(row, start, cutoff, quarter, test)
+        if reason is None:
+            included.append(row)
+        else:
+            excluded[reason] += 1
+    included.sort(key=lambda row: (row.decision.decision_at, row.decision.event_id))
+    ids = [row.decision.event_id for row in included]
+    if (
+        fit.get("training_ids") != ids
+        or type(fit.get("training_rows")) is not int
+        or fit["training_rows"] != len(ids)
+        or type(fit.get("excluded_training_rows")) is not int
+        or fit["excluded_training_rows"] != len(history) - len(ids)
+        or fit.get("excluded_training_by_reason") != dict(excluded)
+        or fit.get("train_start") != start.astimezone(UTC).isoformat()
+        or fit.get("fit_cutoff") != cutoff.astimezone(UTC).isoformat()
+    ):
+        raise ValueError("fitter training audit differs from eligible source labels")
+    fit["training_class_counts"] = {
+        "negative": sum(not row.profitable for row in included),
+        "positive": sum(row.profitable for row in included),
+    }
+    fit["training_identity_counts"] = dict(Counter(row.decision.strategy for row in included))
+    _, versions = filter_model._environment()
+    if fit.get("runtime_versions") != versions:
+        raise ValueError("fitter runtime audit differs from current environment")
+    _validate_fold(fit)
+
+
+def _validate_fold(fold: Mapping[str, Any]) -> None:
+    ids, n = fold.get("training_ids"), fold.get("training_rows")
+    classes, identities = fold.get("training_class_counts"), fold.get("training_identity_counts")
+    if (
+        not isinstance(ids, list)
+        or any(not isinstance(i, str) or not i for i in ids)
+        or len(set(ids)) != len(ids)
+        or type(n) is not int
+        or n != len(ids)
+        or not isinstance(classes, dict)
+        or set(classes) != {"negative", "positive"}
+        or not isinstance(identities, dict)
+        or any(k not in filter_model.STRATEGIES for k in identities)
+    ):
+        raise ValueError("invalid fitted training ID/count audit")
+    if any(type(v) is not int or v < 0 for v in (*classes.values(), *identities.values())):
+        raise ValueError("invalid training class/identity counts")
+    if sum(classes.values()) != n or sum(identities.values()) != n:
+        raise ValueError("training class/identity audit count mismatch")
+    excluded = fold.get("excluded_training_by_reason")
+    count = fold.get("excluded_training_rows")
+    if (
+        not isinstance(excluded, dict)
+        or set(excluded) - {"outside_training_window", "embargo", "late_label", "overlap"}
+        or any(type(v) is not int or v < 0 for v in excluded.values())
+        or type(count) is not int
+        or count != sum(excluded.values())
+    ):
+        raise ValueError("invalid excluded training count audit")
+    enough = (
+        n >= 1000 and min(classes.values()) >= 100 and all(v >= 100 for v in identities.values())
+    )
+    reason = fold.get("reason")
+    failure = fold.get("environment_failure")
+    runtime = fold.get("runtime_versions")
+    if (
+        type(failure) is not bool
+        or not isinstance(runtime, dict)
+        or any(
+            not isinstance(k, str) or not isinstance(v, str) or not v for k, v in runtime.items()
+        )
+    ):
+        raise ValueError("invalid fold runtime audit")
+    if reason in (None, "fit_not_converged") and (not enough or failure):
+        raise ValueError("fitted fold violates frozen training minima or runtime")
+    if reason == "insufficient_training_evidence" and (enough or failure):
+        raise ValueError("sample abstention contradicts training audit")
 
 
 class ComparisonContext(EvidenceModel):
@@ -330,11 +430,83 @@ def _validate_predictions(fit: Mapping[str, Any], test: Sequence[filter_model.De
             raise ValueError("prediction violates fixed threshold/probability contract")
 
 
+def _validate_folds(selection: Mapping[str, Any]) -> None:
+    folds = selection["folds"]
+    if not folds:
+        raise ValueError("selection requires complete fold evidence")
+    fitted = sum(fold.get("reason") is None for fold in folds)
+    if (
+        type(selection["fitted_folds"]) is not int
+        or selection["fitted_folds"] != fitted
+        or selection["model_fit_status"] != ("FITTED" if fitted else "NO_FITTED_FOLDS")
+    ):
+        raise ValueError("model fit status contradicts fold evidence")
+    previous = selection["start"]
+    start, end = datetime.fromisoformat(previous), datetime.fromisoformat(selection["end"])
+    filter_model._boundaries(start)
+    _evaluation_end(end)
+    if start >= end or any(
+        not start <= datetime.fromisoformat(r["decision_at"]) < end for r in selection["decisions"]
+    ):
+        raise ValueError("decision audit outside evaluation interval")
+    for fold in folds:
+        _validate_fold(fold)
+        if fold["start"] != previous:
+            raise ValueError("fold audit does not cover the complete evaluation interval")
+        first = datetime.fromisoformat(fold["start"])
+        train_start, cutoff, next_quarter = filter_model._boundaries(first)
+        last = min(next_quarter, datetime.fromisoformat(selection["end"]))
+        if (
+            fold["end"] != last.astimezone(UTC).isoformat()
+            or fold["fit_cutoff"] != cutoff.astimezone(UTC).isoformat()
+            or fold["train_start"] != train_start.astimezone(UTC).isoformat()
+        ):
+            raise ValueError("fold audit boundary or cutoff mismatch")
+        previous = fold["end"]
+        audit = [
+            r
+            for r in selection["decisions"]
+            if first <= datetime.fromisoformat(r["decision_at"]) < last
+        ]
+        predictions = [
+            {
+                "event_id": r["event_id"],
+                "probability": r["probability"],
+                "accept": r["gates"]["logistic"],
+                "abstained": r["abstained"],
+            }
+            for r in audit
+        ]
+        if predictions != fold["predictions"] or any(
+            r["abstention_reason"] != fold["reason"] for r in audit
+        ):
+            raise ValueError("decision audit contradicts fitted fold predictions")
+        if fold["reason"] is None:
+            for p in predictions:
+                value = p["probability"]
+                if (
+                    type(value) is not float
+                    or not math.isfinite(value)
+                    or not 0 <= value <= 1
+                    or p["abstained"]
+                    or p["accept"] != (value >= filter_model.THRESHOLD)
+                ):
+                    raise ValueError("fold probability violates fixed threshold")
+        elif any(
+            not p["abstained"] or p["accept"] or p["probability"] is not None for p in predictions
+        ):
+            raise ValueError("fold abstention has inconsistent predictions")
+    if previous != selection["end"]:
+        raise ValueError("fold audit does not cover the complete evaluation interval")
+
+
 def _validate_selection(selection: Mapping[str, Any]) -> None:
     raw = dict(selection)
     digest = raw.pop("selection_sha256")
     if digest != _digest(raw):
         raise ValueError("selection evidence checksum mismatch")
+    _source_hash(selection["source_population_sha256"])
+    _validate_folds(selection)
     if selection["reportable"] != _reportable(selection["folds"]):
         raise ValueError("selection reportability contradicts fold audit")
     expected: dict[str, list[str]] = {k: [] for k in ("unfiltered", "rules", "sector", "logistic")}
@@ -350,6 +522,21 @@ def _validate_selection(selection: Mapping[str, Any]) -> None:
                 expected[arm].append(row["event_id"])
     if expected != selection["selected_ids"]:
         raise ValueError("selected IDs contradict decision audit gates")
+    exclusions = selection["common_feature_exclusions"]
+    canonical = sorted(exclusions, key=lambda r: (r["decision_at"], r["event_id"]))
+    excluded = [r["event_id"] for r in exclusions]
+    if exclusions != canonical or len(set(excluded)) != len(excluded) or set(excluded) & seen:
+        raise ValueError("common exclusion audit must be canonical, unique and disjoint")
+    for row in exclusions:
+        clock = datetime.fromisoformat(row["decision_at"])
+        filter_model.FeatureExclusion(row["event_id"], clock, row["reason"])
+        if (
+            not datetime.fromisoformat(selection["start"])
+            <= clock
+            < datetime.fromisoformat(selection["end"])
+            or row["decision_at"] != clock.astimezone(UTC).isoformat()
+        ):
+            raise ValueError("common exclusion audit outside canonical evaluation interval")
 
 
 def assemble_report(
@@ -359,6 +546,11 @@ def assemble_report(
     _validate_selection(selection)
     if not selection.get("reportable", False):
         raise ValueError("model environment failure cannot produce a reportable comparison")
+    reason, runtime = filter_model._environment()
+    if reason is not None or any(
+        fold["runtime_versions"] != runtime for fold in selection["folds"]
+    ):
+        raise ValueError("account report runtime differs from fitted fold evidence")
     if set(curves) != ARMS:
         raise ValueError("all seven comparator arms are required")
     expected_digest = selection["decision_population_sha256"]
@@ -385,6 +577,8 @@ def assemble_report(
             raise ValueError("replay selected IDs do not match the model arm")
     accounts = compare_accounts(curves)
     accounts["binding"] = "matched_selection_and_period"
+    accounts["model_fit_status"] = selection["model_fit_status"]
+    accounts["fitted_folds"] = selection["fitted_folds"]
     _validate_empty_selections(curves)
     return {"selection_audit": dict(selection), "accounts": accounts}
 

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date
 
 from semiedge.data.calendar import TradingCalendar
 from semiedge.research import h6, peer_earnings_engine, peer_filter
 from semiedge.research.peer_earnings import Observation, assess
+from semiedge.research.peer_meta_evaluation import _digest
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,26 @@ class NativePopulation:
     opportunities: tuple[NativeOpportunity, ...]
     dispositions: tuple[NativeDisposition, ...]
     candidates: tuple[peer_earnings_engine.Candidate, ...]
+
+    @property
+    def source_population_sha256(self) -> str:
+        return _digest(
+            {
+                "candidates": sorted(
+                    [
+                        {
+                            "observation": c.observation.model_dump(),
+                            "receipt_usable": c.receipt_usable,
+                        }
+                        for c in self.candidates
+                    ],
+                    key=_digest,
+                ),
+                "dispositions": sorted(
+                    [asdict(d) for d in self.dispositions], key=lambda row: row["event_id"]
+                ),
+            }
+        )
 
     @property
     def decisions(self) -> tuple[peer_filter.Decision, ...]:

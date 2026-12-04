@@ -24,6 +24,10 @@ validation report before running the reviewed runner. A passing input permission
 flag and matching committed bar/earnings hashes are mandatory. Preserve either
 PASS or FAIL; no retuning on U60H 2023-2026.
 
+December 4 status update: the original first remaining MCK request returned a
+vendor message and consumed that day's attempt. Accepted responses remain 50/60;
+the next permitted attempt is December 5 New York. No same-day retry is allowed.
+
 ## New peer study
 
 The experiment is frozen in
@@ -115,6 +119,20 @@ does not silently call this fitter: real fitting still requires executable nativ
 labels and the matched account replay. No real model artifact or operational
 selector exists, and no neural challenger is implemented.
 
+`peer_meta_evaluation.py` assembles the quarterly comparisons; the native input,
+label and account adapters landed in #266 after scoped Claude review. Their
+source-population digest includes declared candidates, original receipt usability
+and dispositions, including unselected announcers. Pass that digest explicitly as
+`source_population_sha256` to `walk_forward`. Common exclusions are ordered by UTC
+decision clock and identity. The source manifest still requires genuine independent
+availability/rights review; these internal consistency hashes cannot supply it.
+Training audit counts/IDs, exclusion reasons, cutoffs, fixed minima, runtime and
+fold predictions are checked again before accounting. Account metrics carry
+`model_fit_status` and `fitted_folds`; NO_FITTED_FOLDS is an abstaining-model diagnostic.
+The fixed L2 logistic implementation uses `l1_ratio=0.0` with the locked sklearn
+API. No regularization setting has changed. The transitive runtime checks added
+through F-1133 to F-1137 expand source/runtime validation, not strategy rules.
+
 The subsequent `peer_forward_capture.py` implements one immutable approved-Finnhub
 calendar snapshot per New York date, without any Alpha Vantage calls. Its first
 actual capture is documented in
@@ -148,7 +166,11 @@ uv run bandit -q -r src/semiedge/research/peer_earnings.py
 For optional research/dashboard coverage, install with
 `uv sync --locked --extra dashboard --group research` and use `uv run --no-sync`.
 Focused synthetic checks:
-`uv run --no-sync pytest -q tests/unit/test_peer_earnings.py tests/unit/test_peer_earnings_engine.py tests/unit/test_run_peer_earnings.py tests/unit/test_peer_filter.py`.
+`uv run --no-sync pytest -q tests/unit/test_peer_earnings.py tests/unit/test_peer_earnings_engine.py tests/unit/test_run_peer_earnings.py tests/unit/test_peer_filter.py tests/unit/test_peer_meta_evaluation.py tests/unit/test_peer_forward_capture.py tests/unit/test_peer_snapshot_audit.py tests/unit/test_peer_native_replay.py`.
 They exercise early closes, holidays, the exact release-close boundary, causal
 availability, contamination of peer calendars, strict inputs, immutable identities,
 late receipts and corrupted journals. No market observations are test fixtures.
+Scan the full current source surface with `uv run --no-sync bandit -q -r src -ll`.
+Synthetic fit-to-report and altered training/fold/runtime audit cases are covered;
+this does not establish source authenticity, usable historical earnings or an
+operational collector. Remaining journal/runtime prerequisites are tracked in #260.
