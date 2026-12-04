@@ -129,7 +129,11 @@ availability/rights review; these internal consistency hashes cannot supply it.
 Training audit counts/IDs, exclusion reasons, cutoffs, fixed minima, runtime and
 fold predictions are checked again before accounting. Account metrics carry
 `model_fit_status` and `fitted_folds`; NO_FITTED_FOLDS is an abstaining-model diagnostic.
-The fixed L2 logistic implementation uses `l1_ratio=0.0` with the locked sklearn
+Public report assembly requires original decisions, labels, the source
+population digest and common exclusions. It rebuilds training evidence and
+deterministic gates before accepting a persisted selection. Probabilities are
+fitter assertions checked for consistency; reporting does not refit the model.
+The existing L2 logistic implementation uses `l1_ratio=0.0` with the locked sklearn
 API. No regularization setting has changed. The transitive runtime checks added
 through F-1133 to F-1137 expand source/runtime validation, not strategy rules.
 

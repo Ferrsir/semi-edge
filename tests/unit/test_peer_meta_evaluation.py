@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import UTC, date, timedelta
 
 import pytest
 from pydantic import ValidationError
@@ -190,7 +190,12 @@ def test_account_binding_rejects_wrong_population_or_selected_ids() -> None:
         accounts[arm] = m.AccountCurve.model_validate(raw)
     with pytest.raises(ValueError, match=r"population|selection"):
         m.assemble_report(
-            selection, accounts, decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+            selection,
+            accounts,
+            decisions=[decision(0, 1.0, evaluation=True)],
+            labels=[],
+            source_population_sha256="a" * 64,
+            feature_exclusions=[],
         )
     for arm, curve in accounts.items():
         raw = curve.model_dump()
@@ -199,7 +204,12 @@ def test_account_binding_rejects_wrong_population_or_selected_ids() -> None:
         accounts[arm] = m.AccountCurve.model_validate(raw)
     with pytest.raises(ValueError, match="selected IDs"):
         m.assemble_report(
-            selection, accounts, decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+            selection,
+            accounts,
+            decisions=[decision(0, 1.0, evaluation=True)],
+            labels=[],
+            source_population_sha256="a" * 64,
+            feature_exclusions=[],
         )
     raw = accounts["unfiltered"].model_dump()
     raw["selected_event_ids"] = (target.event_id,)
@@ -209,7 +219,12 @@ def test_account_binding_rejects_wrong_population_or_selected_ids() -> None:
         raw["gross_exposure"] = (0.0,) * len(sessions)
         accounts[arm] = m.AccountCurve.model_validate(raw)
     report = m.assemble_report(
-        selection, accounts, decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+        selection,
+        accounts,
+        decisions=[decision(0, 1.0, evaluation=True)],
+        labels=[],
+        source_population_sha256="a" * 64,
+        feature_exclusions=[],
     )
     assert report["accounts"]["verdict"] == "DESCRIPTIVE ONLY"
     assert selection["model_fit_status"] == "NO_FITTED_FOLDS"
@@ -223,7 +238,12 @@ def test_account_binding_rejects_wrong_population_or_selected_ids() -> None:
         bad["logistic"] = m.AccountCurve.model_validate(raw)
         with pytest.raises(ValueError, match="empty model selection"):
             m.assemble_report(
-                selection, bad, decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+                selection,
+                bad,
+                decisions=[decision(0, 1.0, evaluation=True)],
+                labels=[],
+                source_population_sha256="a" * 64,
+                feature_exclusions=[],
             )
 
 
@@ -240,7 +260,12 @@ def test_truncated_account_period_cannot_hide_later_drawdown() -> None:
         accounts[arm] = m.AccountCurve.model_validate(raw)
     with pytest.raises(ValueError, match="period"):
         m.assemble_report(
-            selection, accounts, decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+            selection,
+            accounts,
+            decisions=[decision(0, 1.0, evaluation=True)],
+            labels=[],
+            source_population_sha256="a" * 64,
+            feature_exclusions=[],
         )
 
 
@@ -266,7 +291,12 @@ def test_broken_dependency_abstention_is_not_reportable(monkeypatch: pytest.Monk
     assert not selection["reportable"]
     with pytest.raises(ValueError, match="environment failure"):
         m.assemble_report(
-            selection, curves(3), decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+            selection,
+            curves(3),
+            decisions=[decision(0, 1.0, evaluation=True)],
+            labels=[],
+            source_population_sha256="a" * 64,
+            feature_exclusions=[],
         )
 
 
@@ -328,7 +358,12 @@ def test_tampered_selection_is_rejected(field: str) -> None:
         selected[field] = "0" * 64
     with pytest.raises(ValueError, match="checksum"):
         m.assemble_report(
-            selected, curves(3), decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+            selected,
+            curves(3),
+            decisions=[decision(0, 1.0, evaluation=True)],
+            labels=[],
+            source_population_sha256="a" * 64,
+            feature_exclusions=[],
         )
 
 
@@ -464,7 +499,12 @@ def test_rehashed_inconsistent_fold_cannot_reach_account_report(field):
     rehash(selection)
     with pytest.raises(ValueError, match=r"audit|fold|runtime|fit status"):
         m.assemble_report(
-            selection, curves(3), decisions=[decision(0, 1.0, evaluation=True)], labels=[]
+            selection,
+            curves(3),
+            decisions=[decision(0, 1.0, evaluation=True)],
+            labels=[],
+            source_population_sha256="a" * 64,
+            feature_exclusions=[],
         )
 
 
@@ -511,6 +551,8 @@ def test_actual_synthetic_fit_reaches_matched_account_report(monkeypatch):
         accounts,
         decisions=[r.decision for r in training()] + [decision(0, 1.0, evaluation=True)],
         labels=training(),
+        source_population_sha256="a" * 64,
+        feature_exclusions=[],
     )
     assert result["accounts"]["model_fit_status"] == "FITTED"
     assert result["accounts"]["fitted_folds"] == 1
@@ -549,6 +591,8 @@ def test_consistent_fabricated_fit_is_refused_against_original_labels():
             curves(3),
             decisions=[r.decision for r in labels] + [decision(0, 1.0, evaluation=True)],
             labels=labels,
+            source_population_sha256="a" * 64,
+            feature_exclusions=[],
         )
 
 
@@ -572,6 +616,8 @@ def test_training_evidence_is_rebuilt_at_final_boundary(field):
             curves(3),
             decisions=[r.decision for r in labels] + [decision(0, 1.0, evaluation=True)],
             labels=labels,
+            source_population_sha256="a" * 64,
+            feature_exclusions=[],
         )
 
 
@@ -582,3 +628,62 @@ def test_inconsistent_environment_flag_is_refused_even_in_blocked_audit(monkeypa
     rehash(selection)
     with pytest.raises(ValueError, match="failure audit"):
         m._validate_selection(selection)
+
+
+@pytest.mark.parametrize(
+    "fault", ["unfiltered", "rules", "sector", "drop", "clock", "source_hash", "exclusions"]
+)
+def test_consistent_evaluation_forgery_is_reconciled_against_source(fault):
+    source = [decision(0, 1.0, evaluation=True), decision(1, 1.0, evaluation=True)]
+    selection = m.walk_forward(
+        source, [], START, START.replace(month=4), source_population_sha256="a" * 64
+    )
+    if fault in ("unfiltered", "rules", "sector"):
+        row = selection["decisions"][0]
+        row["gates"][fault] = not row["gates"][fault]
+        selection["selected_ids"][fault] = [
+            r["event_id"] for r in selection["decisions"] if r["gates"][fault]
+        ]
+    elif fault == "drop":
+        selection["decisions"].pop()
+        selection["folds"][0]["predictions"].pop()
+        for arm, ids in selection["selected_ids"].items():
+            selection["selected_ids"][arm] = [i for i in ids if i != "eval1"]
+    elif fault == "clock":
+        selection["decisions"][0]["decision_at"] = (
+            (source[0].decision_at + timedelta(seconds=1)).astimezone(UTC).isoformat()
+        )
+    elif fault == "source_hash":
+        selection["source_population_sha256"] = "b" * 64
+    else:
+        selection["common_feature_exclusions"] = [
+            {
+                "event_id": "excluded",
+                "decision_at": source[0].decision_at.astimezone(UTC).isoformat(),
+                "reason": "evidence_ineligible",
+            }
+        ]
+    rehash(selection)
+    m._validate_selection(selection)
+    with pytest.raises(ValueError, match=r"source|evaluation"):
+        m.assemble_report(
+            selection,
+            curves(3),
+            decisions=source,
+            labels=[],
+            source_population_sha256="a" * 64,
+            feature_exclusions=[],
+        )
+
+
+def test_final_source_validation_is_invariant_to_input_order():
+    labels = training(4)
+    source = [r.decision for r in labels] + [decision(0, 1.0, evaluation=True)]
+    selection = selection_for(labels)
+    m.validate_training_evidence(
+        selection,
+        list(reversed(source)),
+        list(reversed(labels)),
+        source_population_sha256="a" * 64,
+        feature_exclusions=[],
+    )

@@ -206,7 +206,13 @@ def replay_comparison(
 ) -> dict[str, Any]:
     """Emit matched native accounting, or retained partial diagnostics without a result."""
     _bind(population, selection, context, costs)
-    meta.validate_training_evidence(selection, population.decisions, labels)
+    meta.validate_training_evidence(
+        selection,
+        population.decisions,
+        labels,
+        source_population_sha256=population.source_population_sha256,
+        feature_exclusions=population.feature_exclusions,
+    )
     curves = {"cash": cash_curve(context)}
     audits, unavailable = {}, {}
     reference = None
@@ -234,7 +240,14 @@ def replay_comparison(
     else:
         curves["smh"] = matched
     report = (
-        meta.assemble_report(selection, curves, decisions=population.decisions, labels=labels)
+        meta.assemble_report(
+            selection,
+            curves,
+            decisions=population.decisions,
+            labels=labels,
+            source_population_sha256=population.source_population_sha256,
+            feature_exclusions=population.feature_exclusions,
+        )
         if not unavailable
         else None
     )

@@ -22,6 +22,13 @@ reason counts, cutoff and start to match. Successful fits must satisfy the froze
 1000 rows, 100 per class and 100 per identity minima; abstentions must remain
 consistent with environment, sample and convergence status. Revalidate prediction
 probabilities/gates and retained fold audits when assembling account results.
+The final public assembly requires the original decisions, native labels, source
+population digest and feature exclusions explicitly. Rebuild eligible training
+evidence and its checksum there; reconcile every evaluation ID/clock in order and
+recompute unfiltered/rules/sector gates from the source features. Native replay
+supplies its full retained population. Probabilities remain fitter assertions:
+they are checked for finite values, threshold/status and audit consistency, not
+refitted at reporting time. These checks do not authenticate external assertions.
 
 Surface fitted-fold count and FITTED / NO_FITTED_FOLDS beside account metrics so
 an abstaining logistic arm cannot be described as a trained-model result.

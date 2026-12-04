@@ -569,10 +569,18 @@ def assemble_report(
     *,
     decisions: Sequence[filter_model.Decision],
     labels: Sequence[filter_model.Labelled],
+    source_population_sha256: str,
+    feature_exclusions: Sequence[filter_model.FeatureExclusion],
 ) -> dict[str, Any]:
     """Bind supplied native replays to the exact shared feature population and entry IDs."""
     _validate_selection(selection)
-    validate_training_evidence(selection, decisions, labels)
+    validate_training_evidence(
+        selection,
+        decisions,
+        labels,
+        source_population_sha256=source_population_sha256,
+        feature_exclusions=feature_exclusions,
+    )
     if not selection.get("reportable", False):
         raise ValueError("model environment failure cannot produce a reportable comparison")
     reason, runtime = filter_model._environment()
@@ -608,6 +616,7 @@ def assemble_report(
     accounts["binding"] = "matched_selection_and_period"
     accounts["model_fit_status"] = selection["model_fit_status"]
     accounts["fitted_folds"] = selection["fitted_folds"]
+    accounts["prediction_evidence"] = "fitter_asserted_probabilities_reconciled_without_refit"
     _validate_empty_selections(curves)
     return {"selection_audit": deepcopy(dict(selection)), "accounts": accounts}
 
@@ -616,6 +625,9 @@ def validate_training_evidence(
     selection: Mapping[str, Any],
     decisions: Sequence[filter_model.Decision],
     labels: Sequence[filter_model.Labelled],
+    *,
+    source_population_sha256: str,
+    feature_exclusions: Sequence[filter_model.FeatureExclusion],
 ) -> None:
     """Reconcile a persisted selection to its original decision and native-label inputs."""
     by_id = {r.event_id: r for r in decisions}
@@ -627,6 +639,20 @@ def validate_training_evidence(
         datetime.fromisoformat(selection["start"]),
         datetime.fromisoformat(selection["end"]),
     )
+    _source_hash(source_population_sha256)
+    if source_population_sha256 != selection["source_population_sha256"]:
+        raise ValueError("full source population differs from selection evidence")
+    exclusions = [
+        {
+            "event_id": r.event_id,
+            "decision_at": r.decision_at.astimezone(UTC).isoformat(),
+            "reason": r.reason,
+        }
+        for r in sorted(feature_exclusions, key=lambda r: (r.decision_at, r.event_id))
+        if start <= r.decision_at < end
+    ]
+    if exclusions != selection["common_feature_exclusions"]:
+        raise ValueError("common exclusion audit differs from source evidence")
     population = [
         {
             "event_id": r.event_id,
@@ -643,7 +669,32 @@ def validate_training_evidence(
         raise ValueError("source decision population differs from selection")
     for fold in selection["folds"]:
         first, last = datetime.fromisoformat(fold["start"]), datetime.fromisoformat(fold["end"])
-        test = [r for r in decisions if first <= r.decision_at < last]
+        test = sorted(
+            (r for r in decisions if first <= r.decision_at < last),
+            key=lambda r: (r.decision_at, r.event_id),
+        )
+        _validate_predictions(fold, test)
+        audit = [
+            r
+            for r in selection["decisions"]
+            if first <= datetime.fromisoformat(r["decision_at"]) < last
+        ]
+        if [(r["event_id"], r["decision_at"]) for r in audit] != [
+            (r.event_id, r.decision_at.astimezone(UTC).isoformat()) for r in test
+        ] or [r["event_id"] for r in fold["predictions"]] != [r.event_id for r in test]:
+            raise ValueError("evaluation decision audit IDs/clocks/order differ from source")
+        for source, row in zip(test, audit, strict=True):
+            rules = (
+                source.values[filter_model.FEATURES.index("surprise")] > 0
+                and source.values[filter_model.FEATURES.index("announcer_ear")] > 0
+            )
+            sector = source.values[filter_model.FEATURES.index("sector_ear")] > 0
+            if (
+                row["gates"]["unfiltered"] is not True
+                or row["gates"]["rules"] != rules
+                or row["gates"]["sector"] != sector
+            ):
+                raise ValueError("deterministic model gates differ from source features")
         history = [r for r in labels if r.decision.decision_at < first]
         _validate_training(dict(fold), history, test, first)
         used = set(fold["training_ids"])
