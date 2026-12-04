@@ -209,7 +209,7 @@ def replay_comparison(
     for arm in ("unfiltered", "rules", "sector", "logistic"):
         selected = tuple(selection["selected_ids"][arm])
         account = run_account(
-            population.opportunities,
+            population,
             selected,
             bars,
             sessions,
@@ -234,6 +234,7 @@ def replay_comparison(
         "report": report,
         "curves": curves,
         "audit": audits,
+        "population_dispositions": population.dispositions,
         "unavailable": unavailable,
         "note": "synthetic-testable accounting only; real source/label review still required",
     }
@@ -278,3 +279,18 @@ def _bind(
         raise ValueError("native source population differs from the shared features")
     if context.decision_population_sha256 != selection["decision_population_sha256"]:
         raise ValueError("native population context mismatch")
+    exclusions = [
+        {
+            "event_id": r.event_id,
+            "decision_at": r.decision_at.astimezone(UTC).isoformat(),
+            "reason": r.reason,
+        }
+        for r in population.feature_exclusions
+        if start <= r.decision_at < end
+    ]
+
+    def key(row: Mapping[str, Any]) -> tuple[str, str]:
+        return row["decision_at"], row["event_id"]
+
+    if sorted(exclusions, key=key) != sorted(selection["common_feature_exclusions"], key=key):
+        raise ValueError("native common exclusion audit differs from model population")

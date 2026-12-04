@@ -995,3 +995,14 @@ guard the internal step against partial pending-entry bars. No fabricated
 completed label can escape either path. Undefined trailing ATR is now logged.
 Additional tests cover a ratcheted stop effective next session and simultaneous
 alphabetically ranked peers with a naturally reached max-position/SMH cap refusal.
+
+- F-1140 (P2, FIXED, follow-up at `15c85cc`): source revalidation reconstructed only
+  supplied winners and forced receipt usability true. NativePopulation now retains
+  the full declared candidate set/flags and dispositions; both replay and isolated
+  label boundaries rebuild that full set. Forged non-winning/unusable opportunities
+  fail. Model/native common-exclusion audits must also match. This verifies source
+  consistency, not authenticity; genuine manifest review remains required.
+
+Decision-stage gross-capacity audit events now bind the decision ID explicitly.
+Counterfactual labels remain separate from shared-account fills, and incomplete/
+unfunded data never becomes a false profitable label.

@@ -47,10 +47,24 @@ class NativeDisposition:
 class NativePopulation:
     opportunities: tuple[NativeOpportunity, ...]
     dispositions: tuple[NativeDisposition, ...]
+    candidates: tuple[peer_earnings_engine.Candidate, ...]
 
     @property
     def decisions(self) -> tuple[peer_filter.Decision, ...]:
         return tuple(o.decision for o in self.opportunities)
+
+    @property
+    def feature_exclusions(self) -> tuple[peer_filter.FeatureExclusion, ...]:
+        observations = {assess(c.observation).event_id: c.observation for c in self.candidates}
+        return tuple(
+            peer_filter.FeatureExclusion(
+                d.event_id,
+                observations[d.event_id].decision_at,
+                "evidence_ineligible" if d.status == "excluded_input" else d.status,
+            )
+            for d in self.dispositions
+            if d.status in ("excluded_input", "missing_or_invalid_feature")
+        )
 
 
 def prepare(
@@ -99,4 +113,4 @@ def prepare(
         close = float(bars[obs.peer_calendar.symbol].close[i])
         opportunities.append(NativeOpportunity(obs, decision, close, close * vector[6]))
         dispositions.append(NativeDisposition(event_id, "eligible"))
-    return NativePopulation(tuple(opportunities), tuple(dispositions))
+    return NativePopulation(tuple(opportunities), tuple(dispositions), tuple(candidates))

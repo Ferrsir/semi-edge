@@ -60,7 +60,7 @@ def setup(config_dir):
 def run(setup, end=INDEX + 5, expense=0.0):
     bars, population, risk, costs = setup
     return native.run_account(
-        population.opportunities,
+        population,
         [o.decision.event_id for o in population.opportunities],
         bars,
         DAYS,
@@ -96,7 +96,7 @@ def test_dedup_has_no_feature_fallback():
 def test_native_labels_are_own_counterfactual_round_trips_not_sector_returns(setup):
     bars, population, risk, costs = setup
     set_bar(bars["SMH"], INDEX + 5, 200.0)
-    (label,) = native.isolated_labels(population.opportunities, bars, DAYS, risk, costs)
+    (label,) = native.isolated_labels(population, bars, DAYS, risk, costs)
     account = run(setup)
     assert label.scope == "isolated_executable_counterfactual"
     assert label.label.profitable
@@ -121,7 +121,7 @@ def test_fill_caps_and_costs_use_same_frozen_settings(setup, cost):
 def test_unfillable_gap_does_not_become_negative_training_label(setup):
     bars, population, risk, costs = setup
     set_bar(bars["AMD"], INDEX + 1, 200.0)
-    (result,) = native.isolated_labels(population.opportunities, bars, DAYS, risk, costs)
+    (result,) = native.isolated_labels(population, bars, DAYS, risk, costs)
     assert result.disposition == "unfilled"
     assert result.label is result.net_return is None
     assert any(e["reason"] == "entry_over_risk_cap" for e in run(setup).events)
@@ -133,7 +133,7 @@ def test_future_information_start_forgery_is_rejected_even_with_same_values(setu
     forged = replace(o, decision=replace(o.decision, information_start=o.decision.decision_at))
     with pytest.raises(ValueError, match="causal source"):
         native.run_account(
-            [forged],
+            replace(population, opportunities=(forged,)),
             [o.decision.event_id],
             bars,
             DAYS,
@@ -154,7 +154,7 @@ def test_prefix_account_equity_is_invariant_to_future_outcome(setup):
 def test_tied_native_pnl_is_not_positive(setup):
     bars, population, risk, costs = setup
     set_bar(bars["AMD"], INDEX + 5, 100 * 1.001 / 0.999)
-    (outcome,) = native.isolated_labels(population.opportunities, bars, DAYS, risk, costs)
+    (outcome,) = native.isolated_labels(population, bars, DAYS, risk, costs)
     assert outcome.net_return == 0.0
     assert not outcome.label.profitable
 
@@ -173,7 +173,7 @@ def test_matching_smh_does_not_raise_single_position_ceiling(setup):
 def test_stop_first_native_label_uses_conservative_session_clock(setup):
     bars, population, risk, costs = setup
     bars["AMD"].low[INDEX + 1], bars["AMD"].high[INDEX + 1] = 90.0, 130.0
-    (result,) = native.isolated_labels(population.opportunities, bars, DAYS, risk, costs)
+    (result,) = native.isolated_labels(population, bars, DAYS, risk, costs)
     account = run(setup)
     sell = next(e for e in account.events if e.get("side") == "sell")
     assert sell["reason"] == "stop"
@@ -197,7 +197,7 @@ def test_missing_held_path_blocks_account_and_remains_unlabelled(setup):
         getattr(bars["AMD"], field)[INDEX + 2] = np.nan
     with pytest.raises(native.NativeAccountingUnavailableError):
         run(setup)
-    (result,) = native.isolated_labels(population.opportunities, bars, DAYS, risk, costs)
+    (result,) = native.isolated_labels(population, bars, DAYS, risk, costs)
     assert result.disposition == "missing_outcome"
     assert result.label is None
 
@@ -205,9 +205,7 @@ def test_missing_held_path_blocks_account_and_remains_unlabelled(setup):
 def test_incomplete_hold_never_creates_training_outcome(setup):
     bars, population, risk, costs = setup
     short = {s: h6.Bars(*(getattr(b, k)[: INDEX + 2] for k in h6.FIELDS)) for s, b in bars.items()}
-    (result,) = native.isolated_labels(
-        population.opportunities, short, DAYS[: INDEX + 2], risk, costs
-    )
+    (result,) = native.isolated_labels(population, short, DAYS[: INDEX + 2], risk, costs)
     assert result.disposition == "incomplete"
     assert result.label is None
 
@@ -223,7 +221,7 @@ def test_drawdown_latch_survives_recovery_and_daily_loss_clears(setup):
     later = candidate(DAYS[INDEX + 1])
     second = inputs.prepare([later], bars, DAYS).opportunities[0]
     for cash, expected in ((4700.0, False), (4900.0, True)):
-        acc = native.NativeAccount(
+        acc = native._NativeAccount(
             [*population.opportunities, second],
             [o.decision.event_id for o in (*population.opportunities, second)],
             risk,
@@ -247,7 +245,9 @@ def test_drawdown_latch_survives_recovery_and_daily_loss_clears(setup):
 def context(population, expense=0.0):
     start = datetime(2024, 1, 1, tzinfo=ZoneInfo("America/New_York"))
     end = start.replace(day=18)
-    selection = meta.walk_forward(population.decisions, [], start, end)
+    selection = meta.walk_forward(
+        population.decisions, [], start, end, population.feature_exclusions
+    )
     days = tuple(CAL.sessions_in_range(start.date(), end.date() - timedelta(days=1)))
     return selection, meta.ComparisonContext(
         selection_sha256=selection["selection_sha256"],
@@ -312,7 +312,7 @@ def test_wrong_risk_or_fee_settings_and_tampered_feature_population_refuse(setup
         native.validate_settings(risk, costs.model_copy(update={"commission_per_order": 1.0}))
     o = population.opportunities[0]
     altered = replace(o, decision=replace(o.decision, values=(-10.0, *o.decision.values[1:])))
-    bad = inputs.NativePopulation((altered,), population.dispositions)
+    bad = inputs.NativePopulation((altered,), population.dispositions, population.candidates)
     selection, ctx = context(population)
     with pytest.raises(ValueError, match="population"):
         accounts.replay_comparison(bad, selection, ctx, bars, DAYS, risk=risk, costs=costs)
@@ -350,7 +350,7 @@ def test_missing_entry_data_is_missing_outcome_not_an_executable_no_fill(setup):
     bars, population, risk, costs = setup
     for field in h6.FIELDS:
         getattr(bars["AMD"], field)[INDEX + 1] = np.nan
-    (result,) = native.isolated_labels(population.opportunities, bars, DAYS, risk, costs)
+    (result,) = native.isolated_labels(population, bars, DAYS, risk, costs)
     assert result.disposition == "missing_outcome"
     assert result.label is None
 
@@ -360,8 +360,8 @@ def test_malformed_partial_entry_bar_refuses_before_any_label(setup, field):
     bars, population, risk, costs = setup
     getattr(bars["AMD"], field)[INDEX + 1] = np.nan
     with pytest.raises(ValueError, match="cleaned complete rows"):
-        native.isolated_labels(population.opportunities, bars, DAYS, risk, costs)
-    acc = native.NativeAccount(
+        native.isolated_labels(population, bars, DAYS, risk, costs)
+    acc = native._NativeAccount(
         population.opportunities,
         [o.decision.event_id for o in population.opportunities],
         risk,
@@ -412,3 +412,28 @@ def test_simultaneous_peers_rank_and_smh_cap_refusal_arise_from_native_fills(set
     matched, reason = accounts.smh_curve(acc, bars, DAYS, ctx, risk=risk, costs=costs)
     assert matched is None
     assert reason == "smh_matching_exceeds_unchanged_capital_or_position_cap"
+
+
+def test_full_source_boundary_refuses_fallback_announcer_or_unusable_receipt(setup):
+    bars, population, risk, costs = setup
+    full = inputs.prepare([candidate(DAY), candidate(DAY, announcer="INTC")], bars, DAYS)
+    forged = replace(full, opportunities=population.opportunities)
+    with pytest.raises(ValueError, match=r"source.*selection"):
+        native.isolated_labels(forged, bars, DAYS, risk, costs)
+    unusable = inputs.prepare([candidate(DAY, usable=False)], bars, DAYS)
+    forged = replace(unusable, opportunities=population.opportunities)
+    with pytest.raises(ValueError, match=r"source.*selection"):
+        native.isolated_labels(forged, bars, DAYS, risk, costs)
+
+
+def test_native_and_model_exclusion_audits_must_agree(setup):
+    bars, _, risk, costs = setup
+    population = inputs.prepare([candidate(DAY, usable=False)], bars, DAYS)
+    selection, ctx = context(population)
+    selection["common_feature_exclusions"] = []
+    selection["selection_sha256"] = meta._digest(
+        {k: v for k, v in selection.items() if k != "selection_sha256"}
+    )
+    ctx = ctx.model_copy(update={"selection_sha256": selection["selection_sha256"]})
+    with pytest.raises(ValueError, match="exclusion audit"):
+        accounts.replay_comparison(population, selection, ctx, bars, DAYS, risk=risk, costs=costs)

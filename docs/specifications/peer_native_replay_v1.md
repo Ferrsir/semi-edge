@@ -12,6 +12,11 @@ features. Retain every exclusion. Information starts at the earliest of the
 21-session feature lookback open and all release/consensus/calendar information
 clocks, including quarter coverage start. Feature availability is reaction close
 plus15 minutes. Each native opportunity binds the exact source observation.
+The public execution/label boundary receives the complete declared candidate
+population, including original receipt-usability flags, winners and exclusions.
+It rebuilds and compares that full population; a winner-only list cannot stand in
+for source evidence. Account assembly reconciles the same common exclusion audit.
+These are consistency checks, not authentication of a caller's source claims.
 
 Use the baseline's existing 3*ATR14 initial stop and 10*ATR14 target around the
 peer's decision close; ATR is the already frozen simple-mean feature ATR. These

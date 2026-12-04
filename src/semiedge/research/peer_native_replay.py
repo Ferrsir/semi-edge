@@ -16,7 +16,7 @@ from semiedge.config.models import CostSettings, RiskLimits
 from semiedge.data.calendar import TradingCalendar
 from semiedge.research import h6, peer_earnings_engine, peer_filter
 from semiedge.research.peer_earnings import assess
-from semiedge.research.peer_native_inputs import NativeOpportunity, prepare
+from semiedge.research.peer_native_inputs import NativeOpportunity, NativePopulation, prepare
 from semiedge.risk.manager import RiskManager
 from semiedge.risk.sizing import propose_position_size
 from semiedge.risk.types import EarningsInfo, EntryProposal, HaltKind, PortfolioView, PositionView
@@ -82,7 +82,7 @@ class _SourceCalendar:
         return EarningsInfo(symbol, day, True, "supplied_verified_peer_calendar")
 
 
-class NativeAccount(BaselineReplay):
+class _NativeAccount(BaselineReplay):
     """Baseline fill primitives with earnings-specific causal signals and time exits."""
 
     def __init__(
@@ -127,7 +127,7 @@ class NativeAccount(BaselineReplay):
             self.active_ids[symbol] = event_id
         elif detail.get("side") == "sell":
             event_id = self.active_ids.pop(symbol)
-        elif reason == "risk_rejected":
+        elif reason in ("risk_rejected", "gross_capacity"):
             event_id = self.decision_ids.get(symbol)
         super().event(day, symbol, reason, **detail)
         event = self.events[-1]
@@ -292,7 +292,7 @@ class NativeAccount(BaselineReplay):
 
 
 def run_account(
-    opportunities: Sequence[NativeOpportunity],
+    population: NativePopulation,
     selected_ids: Sequence[str],
     bars: Mapping[str, h6.Bars],
     sessions: list[date],
@@ -301,7 +301,7 @@ def run_account(
     risk: RiskLimits,
     costs: CostSettings,
     expenses: Sequence[float],
-) -> NativeAccount:
+) -> _NativeAccount:
     cal = TradingCalendar("XNYS")
     if not sessions or sessions != cal.sessions_in_range(sessions[0], sessions[-1]):
         raise ValueError("native calendar must be complete")
@@ -315,8 +315,8 @@ def run_account(
     if len(expenses) != len(days):
         raise ValueError("complete expense schedule required")
     peer_earnings_engine._validate_bars(bars, len(sessions))
-    _validate_opportunities(opportunities, bars, sessions)
-    account = NativeAccount(opportunities, selected_ids, risk, costs)
+    _validate_population(population, bars, sessions)
+    account = _NativeAccount(population.opportunities, selected_ids, risk, costs)
     if any(
         not days[0] <= assess(account.opportunities[key].observation).reaction_session <= days[-1]
         for key in selected_ids
@@ -329,22 +329,23 @@ def run_account(
     return account
 
 
-def _validate_opportunities(
-    opportunities: Sequence[NativeOpportunity],
+def _validate_population(
+    population: NativePopulation,
     bars: Mapping[str, h6.Bars],
     sessions: list[date],
 ) -> None:
     validated = [
         peer_earnings_engine.Candidate(
-            type(o.observation).model_validate_json(o.observation.model_dump_json()), True
+            type(c.observation).model_validate_json(c.observation.model_dump_json()),
+            c.receipt_usable,
         )
-        for o in opportunities
+        for c in population.candidates
     ]
     expected = prepare(validated, bars, sessions)
-    if {o.decision.event_id: o for o in expected.opportunities} != {
-        o.decision.event_id: o for o in opportunities
-    }:
-        raise ValueError("native opportunity differs from causal source features or clocks")
+    if expected != population:
+        raise ValueError(
+            "native population differs from causal source features, clocks or selection"
+        )
 
 
 @dataclass(frozen=True)
@@ -376,7 +377,7 @@ class NativeLabel:
 
 
 def isolated_labels(
-    opportunities: Sequence[NativeOpportunity],
+    population: NativePopulation,
     bars: Mapping[str, h6.Bars],
     sessions: list[date],
     risk: RiskLimits,
@@ -384,12 +385,12 @@ def isolated_labels(
 ) -> tuple[NativeLabel, ...]:
     labels = []
     cal = TradingCalendar("XNYS")
-    for o in opportunities:
+    for o in population.opportunities:
         a = assess(o.observation)
         days = cal.sessions_in_range(a.reaction_session, min(a.exit_session, sessions[-1]))
         try:
             account = run_account(
-                [o],
+                population,
                 [o.decision.event_id],
                 bars,
                 sessions,
