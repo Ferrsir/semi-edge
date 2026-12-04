@@ -10,7 +10,7 @@ import warnings
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -235,8 +235,8 @@ def fit_predict(
     classes = Counter(r.profitable for r in train)
     strategies = Counter(r.decision.strategy for r in train)
     result: dict[str, Any] = {
-        "fit_cutoff": cutoff.isoformat(),
-        "train_start": train_start.isoformat(),
+        "fit_cutoff": cutoff.astimezone(UTC).isoformat(),
+        "train_start": train_start.astimezone(UTC).isoformat(),
         "training_rows": len(train),
         "excluded_training_rows": len(labels) - len(train),
         "excluded_training_by_reason": dict(reasons),

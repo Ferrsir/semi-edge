@@ -66,7 +66,13 @@ def walk_forward(
                 if row.decision.event_id in used
             ]
         )
-        folds.append({"start": quarter.isoformat(), "end": next_quarter.isoformat(), **fit})
+        folds.append(
+            {
+                "start": quarter.astimezone(UTC).isoformat(),
+                "end": next_quarter.astimezone(UTC).isoformat(),
+                **fit,
+            }
+        )
         for row in test:
             prediction = predictions[row.event_id]
             gates = {
@@ -82,7 +88,7 @@ def walk_forward(
             audit.append(
                 {
                     "event_id": row.event_id,
-                    "decision_at": row.decision_at.isoformat(),
+                    "decision_at": row.decision_at.astimezone(UTC).isoformat(),
                     "gates": gates,
                     "probability": prediction["probability"],
                     "abstained": prediction["abstained"],
@@ -114,6 +120,10 @@ def walk_forward(
         "start": start.astimezone(UTC).isoformat(),
         "end": end.astimezone(UTC).isoformat(),
         "reportable": _reportable(folds),
+        "fitted_folds": sum(fold.get("reason") is None for fold in folds),
+        "model_fit_status": "FITTED"
+        if any(fold.get("reason") is None for fold in folds)
+        else "NO_FITTED_FOLDS",
         "decision_population_sha256": digest,
         "common_feature_exclusions": [
             {
@@ -367,4 +377,20 @@ def assemble_report(
             raise ValueError("replay selected IDs do not match the model arm")
     accounts = compare_accounts(curves)
     accounts["binding"] = "matched_selection_and_period"
+    _validate_empty_selections(curves)
     return {"selection_audit": dict(selection), "accounts": accounts}
+
+
+def _validate_empty_selections(curves: Mapping[str, AccountCurve]) -> None:
+    for arm in ("unfiltered", "rules", "sector", "logistic"):
+        curve = curves[arm]
+        if not curve.selected_event_ids:
+            if any(x != 0 for seq in (curve.gross_exposure, curve.transaction_costs) for x in seq):
+                raise ValueError("an empty model selection cannot trade or hold gross exposure")
+            expected = curve.context.initial_equity
+            for equity, debit in zip(curve.equity[1:], curve.data_expense, strict=True):
+                expected -= debit
+                if not math.isclose(equity, expected, rel_tol=1e-12, abs_tol=1e-8):
+                    raise ValueError(
+                        "an empty model selection can change equity only by data expense"
+                    )

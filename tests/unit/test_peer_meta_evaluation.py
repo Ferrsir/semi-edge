@@ -194,8 +194,23 @@ def test_account_binding_rejects_wrong_population_or_selected_ids() -> None:
     raw = accounts["unfiltered"].model_dump()
     raw["selected_event_ids"] = (target.event_id,)
     accounts["unfiltered"] = m.AccountCurve.model_validate(raw)
+    for arm in ("rules", "sector", "logistic"):
+        raw = accounts[arm].model_dump()
+        raw["gross_exposure"] = (0.0,) * len(sessions)
+        accounts[arm] = m.AccountCurve.model_validate(raw)
     report = m.assemble_report(selection, accounts)
     assert report["accounts"]["verdict"] == "DESCRIPTIVE ONLY"
+    assert selection["model_fit_status"] == "NO_FITTED_FOLDS"
+    assert selection["fitted_folds"] == 0
+    for field in ("gross_exposure", "transaction_costs", "equity"):
+        bad = dict(accounts)
+        raw = bad["logistic"].model_dump()
+        values = list(raw[field])
+        values[-1] += 1.0
+        raw[field] = tuple(values)
+        bad["logistic"] = m.AccountCurve.model_validate(raw)
+        with pytest.raises(ValueError, match="empty model selection"):
+            m.assemble_report(selection, bad)
 
 
 def test_truncated_account_period_cannot_hide_later_drawdown() -> None:
@@ -258,6 +273,7 @@ def test_equivalent_timezone_representations_have_identical_population_digest() 
     a = m.walk_forward([target], [], START, START.replace(month=4))
     b = m.walk_forward([other], [], START.astimezone(UTC), START.replace(month=4).astimezone(UTC))
     assert a["decision_population_sha256"] == b["decision_population_sha256"]
+    assert a["selection_sha256"] == b["selection_sha256"]
 
 
 def test_unknown_failure_reason_is_never_reportable(monkeypatch: pytest.MonkeyPatch) -> None:
