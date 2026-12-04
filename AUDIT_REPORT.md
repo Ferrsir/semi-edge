@@ -892,6 +892,24 @@ callee: the supplied fitter already purges label availability and overlapping
 information intervals, verified by explicit synthetic tests. Runtime versions are
 recorded; no changed model parameters, real fitting or outcomes were used.
 
+## Claude CLI baseline review (#233/#239), 2026-12-04
+
+Local Claude Pro CLI review at `c727e33` gave a conditional sectional PASS and
+requested daily-loss and recovered-drawdown regressions. Both pass: daily losses
+are rechecked by the unchanged RiskManager, and the drawdown latch survives
+equity recovery. No safety guard or risk ceiling was changed.
+
+- F-1128 (P2, FIXED): the runner pinned slippage but not the zero commission/fee
+  assumptions used by entry risk caps. Nonzero fees are now explicitly refused,
+  with synthetic cases for all three fee settings.
+- F-1129 (P2, FIXED): the manifest path was assumed to match the store read path.
+  The runner now checks the store path before hashing/reading; mismatch is refused.
+
+The original report's engine `9852c62` and reviewed pre-fix `c727e33` have an empty
+diff over the declared engine/config/spec paths. The report retains the original
+command and hash; no rerun, altered outcome, strategy retuning or readiness claim.
+Lower-priority diagnostic/test gaps are tracked separately before SIM consumers.
+
 ## Claude CLI ledger review (#243/#246), 2026-12-04
 
 Sectional reading review at `735605e` passed the supplied code/spec comparison but
