@@ -83,7 +83,25 @@ def _outcome(row: dict[str, Any], bars: Mapping[str, h6.Bars], i: int) -> None:
     row["paired"] = (int(row["rule"]) - int(row["sector"])) * row["r"]
 
 
+def validate_announcements(candidates: Sequence[Candidate]) -> None:
+    """Peer expansion cannot change an announcement or hide a fiscal-period collision."""
+    announcements: dict[tuple[str, str], str] = {}
+    periods: dict[tuple[str, datetime], str] = {}
+    for candidate in candidates:
+        a = candidate.observation.announcement
+        key = a.symbol, a.fiscal_period
+        encoded = a.model_dump_json()
+        if key in announcements and announcements[key] != encoded:
+            raise ValueError("conflicting announcer evidence across peer rows")
+        announcements[key] = encoded
+        session_key = a.symbol, candidate.observation.decision_at
+        if session_key in periods and periods[session_key] != a.fiscal_period:
+            raise ValueError("conflicting fiscal periods at one announcer decision")
+        periods[session_key] = a.fiscal_period
+
+
 def _rows(candidates: Sequence[Candidate]) -> list[dict[str, Any]]:
+    validate_announcements(candidates)
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     for candidate in candidates:

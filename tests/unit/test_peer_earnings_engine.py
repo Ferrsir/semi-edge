@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import numpy as np
@@ -239,3 +240,19 @@ def test_planted_repeated_signal_pass_and_negative_control_fail() -> None:
     planted["sector"] = True
     planted["paired"] = 0.0
     assert e.evaluate(planted, TEST_SESSIONS)["verdict"] == "FAIL"
+
+
+@pytest.mark.parametrize("conflict", ["eps", "period"])
+def test_peer_expansion_cannot_change_issuer_evidence_or_fiscal_period(conflict: str) -> None:
+    original = candidate()
+    other = candidate(peer="INTC")
+    announcement = other.observation.announcement
+    changes = {"reported_eps": 9.0} if conflict == "eps" else {"fiscal_period": "different-quarter"}
+    observation = other.observation.model_copy(
+        update={
+            "announcement": announcement.model_copy(update=changes),
+        }
+    )
+    other = replace(other, observation=observation)
+    with pytest.raises(ValueError, match="conflicting"):
+        e.score([original, other], {}, SESSIONS)

@@ -191,6 +191,10 @@ def _check_inputs(
     ids = [evidence.assess(c.observation).event_id for c in candidates]
     if len(set(ids)) != len(ids):
         blockers.append("duplicate_event_identity")
+    try:
+        engine.validate_announcements(candidates)
+    except ValueError:
+        blockers.append("conflicting_announcement_population")
     return candidates, blockers
 
 
