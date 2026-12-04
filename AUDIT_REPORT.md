@@ -1022,3 +1022,32 @@ reporting. No production dependency guard or model minimum was weakened. ETF
 standalone adapters now also validate cleaned bars; 10/20bps native comparison
 contexts are both exercised. Final exact-head cross-review is pending the owner's
 Claude Pro window reset; no usage/API fallback is authorized.
+# Peer meta audit prerequisites (#260), 2026-12-04
+
+F-1142 (P3, corrected): quarterly assembly trusted the fitter's training count,
+exclusion totals, window clocks and ordered IDs without reconciling the complete
+eligible source labels. Six synthetic altered-audit probes on pre-fix ae9cf4e
+are accepted there and refused after correction. No actual market fit or result
+was produced. The assembly now rechecks IDs/counts/reasons/clocks, retains class
+and identity counts, enforces unchanged fit minima, validates fold prediction and
+runtime consistency, and shows fit status beside account metrics. Full source
+population binding includes unusable receipts and dedup losers; common exclusions
+are canonical. These are consistency checks, not genuine source authentication.
+Contract b4890ca precedes implementation; journal/runtime/source prerequisites in
+#260/#262 remain required before any real consumer. No safety/risk/model setting
+or historical strategy result changed.
+
+F-1143 (P2, corrected after Claude review): final account assembly checked only internal fold consistency. It now requires original decisions and labels, rebuilds eligible training IDs/counts/class and identity counts, and verifies the used-label evidence digest at both report and native-replay boundaries. A consistently fabricated fitted audit is refused against the actual source labels. Unknown/inconsistent failure flags are rejected; report selection audits are deep-copied. No genuine data or outcomes were read.
+
+F-1144 (P1, corrected after second Claude review): a consistently rehashed audit
+could change deterministic gates or omit an evaluation decision. Final assembly
+now reconciles complete prediction/audit IDs, clocks and order with original
+source decisions and recomputes unfiltered/rules/sector gates. Regression cases
+cover all three gates, omitted decisions and changed clocks.
+
+F-1145 (P2, corrected): standalone report assembly only checked the source digest's
+format and exclusion self-consistency. Both public final boundaries now require
+original source digest and exclusion inputs and compare them to selection. Native
+replay derives those from the retained population. This verifies consistency,
+not external truth; fitter probabilities are explicitly asserted, not refitted.
+Genuine #262 evidence and remaining #260 prerequisites continue to block real use.
