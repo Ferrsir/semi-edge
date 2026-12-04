@@ -65,6 +65,12 @@ or symmetric cross-validation. Feature windows must honestly cover all inputs
 used by an adapter. The function does not guarantee statistical independence,
 adequate sample size, exchange coverage, model validity or economic edge.
 
+Pre-adapter review hardening, 2026-12-04: symbols use canonical uppercase ticker
+syntax; a present feature cannot be available before the declared information
+window starts. Fold selection revalidates serialized ledger/window evidence, so
+Pydantic model_copy/model_construct shortcuts cannot bypass the boundary checks.
+These are input/provenance checks, not changes to any strategy or outcome.
+
 ## Acceptance before any adapter/model
 
 Synthetic tests must demonstrate future-feature rejection, delayed label

@@ -846,3 +846,19 @@ use of V to commit timing, and fixes the forward test's duration and pass rule.
 
 F-423..F-426 do not affect any result: nothing passed Stage B, so Stage C never ran. The runner
 refuses to start until they are fixed.
+
+## Claude CLI ledger review (#243/#246), 2026-12-04
+
+Sectional reading review at `735605e` passed the supplied code/spec comparison but
+did not recommend merge before input hardening and test evidence. No test execution
+was claimed by Claude. Codex applied and tested these pre-adapter corrections:
+
+- F-1121 (P2, FIXED): a feature available before information_start could understate
+  the information window used by overlap purging. Such evidence is now rejected.
+- F-1122 (P2, FIXED): Pydantic model_copy/model_construct can bypass frozen-model
+  validation. select_fold now revalidates ledger and window at its public boundary;
+  duplicate events or a negative embargo injected by copy are rejected.
+
+Canonical uppercase ticker syntax also prevents case aliases creating distinct
+opportunities. The focused suite now has 53 synthetic passing cases, including
+the two review reproductions. No real events, outcomes or models were used.

@@ -76,7 +76,7 @@ class Outcome(Evidence):
 
 class Opportunity(Evidence):
     strategy: StrategyVersion
-    symbol: Name
+    symbol: Annotated[str, Field(min_length=1, pattern=r"^[A-Z][A-Z0-9.\-]*$")]
     information_start: datetime
     decision_at: datetime
     features: tuple[Feature, ...]
@@ -101,6 +101,11 @@ class Opportunity(Evidence):
             for feature in self.features
         ):
             raise ValueError("future feature availability")
+        if any(
+            feature.available_at is not None and feature.available_at < self.information_start
+            for feature in self.features
+        ):
+            raise ValueError("feature availability precedes declared information window")
         if self.disposition == "eligible":
             if not self.features or any(feature.value is None for feature in self.features):
                 raise ValueError("eligible opportunity requires complete features")
@@ -220,6 +225,9 @@ def _exclusion(
 
 def select_fold(ledger: EventLedger, window: FoldWindow) -> ResearchFold:
     """Retain all test opportunities; report why each training candidate is excluded."""
+    # model_copy/model_construct can bypass Pydantic validation even for frozen models.
+    ledger = EventLedger.model_validate_json(ledger.model_dump_json())
+    window = FoldWindow.model_validate_json(window.model_dump_json())
     testing = tuple(
         event for event in ledger.events if window.test_start <= event.decision_at < window.test_end
     )

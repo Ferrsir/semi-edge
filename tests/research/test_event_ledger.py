@@ -75,6 +75,28 @@ def test_future_feature_rejected() -> None:
         event(features=(Feature(name="future", value=1.0, available_at=at(11)),))
 
 
+def test_feature_cannot_precede_declared_information_window() -> None:
+    with pytest.raises(ValidationError, match="precedes declared information"):
+        event(features=(Feature(name="old", value=1.0, available_at=at(5)),))
+
+
+def test_frozen_model_copy_cannot_bypass_fold_validation() -> None:
+    record = event()
+    original = ledger(record)
+    invalid = original.model_copy(update={"events": (record, record)})
+    with pytest.raises(ValidationError, match="duplicate event"):
+        select_fold(invalid, window())
+    invalid_window = window().model_copy(update={"embargo_sessions": -1})
+    with pytest.raises(ValidationError):
+        select_fold(original, invalid_window)
+
+
+@pytest.mark.parametrize("symbol", ["test", "NVDA ", "NVDA\n"])
+def test_noncanonical_symbol_rejected(symbol: str) -> None:
+    with pytest.raises(ValidationError):
+        event(symbol=symbol)
+
+
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf"), True, "1"])
 def test_invalid_numeric_feature_rejected(value: object) -> None:
     with pytest.raises(ValidationError):
