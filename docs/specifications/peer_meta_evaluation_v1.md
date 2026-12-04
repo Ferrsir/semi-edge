@@ -41,3 +41,12 @@ Reject missing arms, mismatched contexts/calendars, nonfinite or negative equity
 missing/negative costs or exposure, incorrect initial capital and resurrection of
 a zero-equity account. The context hashes identify supplied accounting evidence;
 schema validation alone does not authenticate or certify its economic truth.
+
+Before any real outcome, the Claude review clarified the implementation boundaries:
+assembly binds account sessions to the entire declared evaluation interval,
+fingerprints normalize clocks to UTC, selected IDs bind each model arm to the
+common population, and benchmark arms have no selected model IDs. Gross exposure
+is a fraction of current equity; its risk compliance remains the native replay's
+responsibility. Standalone account diagnostics are explicitly unbound; only the
+assembly provides the matched-selection-and-period report. Dependency failures
+make that report unavailable rather than turning an environment defect into cash.

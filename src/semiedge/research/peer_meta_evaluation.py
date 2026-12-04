@@ -6,8 +6,9 @@ import hashlib
 import json
 import math
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, Self
+from zoneinfo import ZoneInfo
 
 import numpy as np
 from pydantic import Field, model_validator
@@ -54,8 +55,9 @@ def walk_forward(
             prediction = predictions[row.event_id]
             gates = {
                 "unfiltered": True,
-                "rules": row.values[0] > 0 and row.values[1] > 0,
-                "sector": row.values[2] > 0,
+                "rules": row.values[filter_model.FEATURES.index("surprise")] > 0
+                and row.values[filter_model.FEATURES.index("announcer_ear")] > 0,
+                "sector": row.values[filter_model.FEATURES.index("sector_ear")] > 0,
                 "logistic": prediction["accept"],
             }
             for arm, accept in gates.items():
@@ -76,9 +78,9 @@ def walk_forward(
         {
             "event_id": r.event_id,
             "strategy": r.strategy,
-            "decision_at": r.decision_at.isoformat(),
-            "information_start": r.information_start.isoformat(),
-            "features_available_at": r.features_available_at.isoformat(),
+            "decision_at": r.decision_at.astimezone(UTC).isoformat(),
+            "information_start": r.information_start.astimezone(UTC).isoformat(),
+            "features_available_at": r.features_available_at.astimezone(UTC).isoformat(),
             "values": r.values,
         }
         for r in ordered
@@ -93,6 +95,17 @@ def walk_forward(
         ).encode()
     ).hexdigest()
     return {
+        "start": start.astimezone(UTC).isoformat(),
+        "end": end.astimezone(UTC).isoformat(),
+        "reportable": not any(
+            fold["reason"]
+            in (
+                "research_dependency_unavailable",
+                "research_dependency_version_mismatch",
+                "nonfinite_model_output",
+            )
+            for fold in folds
+        ),
         "decision_population_sha256": digest,
         "selected_ids": selected,
         "folds": folds,
@@ -226,6 +239,7 @@ def compare_accounts(curves: Mapping[str, AccountCurve]) -> dict[str, Any]:
         "arms": summaries,
         "logistic_minus": pairs,
         "verdict": "DESCRIPTIVE ONLY",
+        "binding": "unbound_account_diagnostics",
         "note": "supplied replay accounting; no new replay, strategy pass or risk certification",
     }
 
@@ -234,12 +248,30 @@ def assemble_report(
     selection: Mapping[str, Any], curves: Mapping[str, AccountCurve]
 ) -> dict[str, Any]:
     """Bind supplied native replays to the exact shared feature population and entry IDs."""
+    if not selection.get("reportable", False):
+        raise ValueError("model environment failure cannot produce a reportable comparison")
     if set(curves) != ARMS:
         raise ValueError("all seven comparator arms are required")
     expected_digest = selection["decision_population_sha256"]
     if any(c.context.decision_population_sha256 != expected_digest for c in curves.values()):
         raise ValueError("replay does not cover the selected decision population")
+    start = datetime.fromisoformat(selection["start"])
+    end = datetime.fromisoformat(selection["end"])
+    filter_model._boundaries(start)
+    filter_model._boundaries(end)
+    expected_sessions = tuple(
+        TradingCalendar("XNYS").sessions_in_range(
+            start.astimezone(ZoneInfo("America/New_York")).date(),
+            end.astimezone(ZoneInfo("America/New_York")).date() - timedelta(days=1),
+        )
+    )
+    if any(curve.context.sessions != expected_sessions for curve in curves.values()):
+        raise ValueError("replay period does not match the full evaluation interval")
+    if any(curves[arm].selected_event_ids for arm in ("cash", "smh", "etf_replay")):
+        raise ValueError("benchmark arms cannot claim selected model event IDs")
     for arm in ("unfiltered", "rules", "sector", "logistic"):
         if set(curves[arm].selected_event_ids) != set(selection["selected_ids"][arm]):
             raise ValueError("replay selected IDs do not match the model arm")
-    return {"selection_audit": dict(selection), "accounts": compare_accounts(curves)}
+    accounts = compare_accounts(curves)
+    accounts["binding"] = "matched_selection_and_period"
+    return {"selection_audit": dict(selection), "accounts": accounts}

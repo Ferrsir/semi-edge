@@ -846,3 +846,27 @@ use of V to commit timing, and fixes the forward test's duration and pass rule.
 
 F-423..F-426 do not affect any result: nothing passed Stage B, so Stage C never ran. The runner
 refuses to start until they are fixed.
+
+## Claude CLI review of peer meta-filter (#248/#250), 2026-12-04
+
+Owner requested local Claude CLI on the Pro subscription, without API/usage-billed
+fallback. Auth mode was claude.ai/pro; review child processes had API/provider
+alternatives removed and no tools/MCP. The model section at `5fa51e1` returned FAIL;
+the reviewer read supplied text and did not claim to execute tests.
+
+- F-1118 (P2, FIXED): account arms shared a calendar with each other but assembly
+  did not bind it to the evaluation interval. Assembly now requires every XNYS
+  session of that interval; a truncated/shifted period is rejected.
+- F-1119 (P2, FIXED): the fitter trusted any installed sklearn and implicit L2/
+  balancing defaults. It now checks locked 1.9.1 and passes effective L2 ratio0
+  and class_weight=None explicitly. Mismatch abstains and makes comparison unavailable.
+- F-1120 (P2, FIXED): missing-dependency abstentions could be assembled as a valid
+  near-cash model arm. Fold audit is preserved, but environment failures now block
+  bound account comparisons.
+
+Additional hardening sorts training rows, normalizes population clocks to UTC,
+reports exclusion counts by reason, binds selected IDs, and names gate features.
+Strict positivity/zero rejection matches the peer strategy spec. The review's
+conditional nonfinite-input concern was not reproduced: inherited strict Pydantic
+configuration already rejects NaN/infinity; dedicated cost/exposure regressions
+confirm it. No actual peer outcome or real model fit was used for these corrections.

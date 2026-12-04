@@ -168,7 +168,12 @@ def test_missing_calendar_session_is_not_silently_dropped() -> None:
 def test_account_binding_rejects_wrong_population_or_selected_ids() -> None:
     target = decision(0, 1.0, evaluation=True)
     selection = m.walk_forward([target], [], START, START.replace(month=4))
-    accounts = curves(3)
+    sessions = tuple(TradingCalendar("XNYS").sessions_in_range(START.date(), date(2026, 3, 31)))
+    accounts = curves(len(sessions))
+    for arm, curve in accounts.items():
+        raw = curve.model_dump()
+        raw["context"]["sessions"] = sessions
+        accounts[arm] = m.AccountCurve.model_validate(raw)
     with pytest.raises(ValueError, match="population"):
         m.assemble_report(selection, accounts)
     for arm, curve in accounts.items():
@@ -182,3 +187,64 @@ def test_account_binding_rejects_wrong_population_or_selected_ids() -> None:
     accounts["unfiltered"] = m.AccountCurve.model_validate(raw)
     report = m.assemble_report(selection, accounts)
     assert report["accounts"]["verdict"] == "DESCRIPTIVE ONLY"
+
+
+def test_truncated_account_period_cannot_hide_later_drawdown() -> None:
+    target = decision(0, 1.0, evaluation=True)
+    selection = m.walk_forward([target], [], START, START.replace(month=4))
+    accounts = curves(3)
+    for arm, curve in accounts.items():
+        raw = curve.model_dump()
+        raw["context"]["decision_population_sha256"] = selection["decision_population_sha256"]
+        accounts[arm] = m.AccountCurve.model_validate(raw)
+    with pytest.raises(ValueError, match="period"):
+        m.assemble_report(selection, accounts)
+
+
+@pytest.mark.parametrize("field", ["gross_exposure", "transaction_costs", "data_expense"])
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_nonfinite_cost_or_exposure_is_rejected_by_strict_evidence(field: str, bad: float) -> None:
+    raw = curves(3)["rules"].model_dump()
+    raw[field] = (bad, 0.0, 0.0)
+    with pytest.raises(ValidationError):
+        m.AccountCurve.model_validate(raw)
+
+
+def test_broken_dependency_abstention_is_not_reportable(monkeypatch: pytest.MonkeyPatch) -> None:
+    target = decision(0, 1.0, evaluation=True)
+    monkeypatch.setattr(
+        m.filter_model,
+        "fit_predict",
+        lambda *_: {
+            "reason": "research_dependency_unavailable",
+            "predictions": [
+                {
+                    "event_id": target.event_id,
+                    "accept": False,
+                    "probability": None,
+                    "abstained": True,
+                },
+            ],
+        },
+    )
+    selection = m.walk_forward([target], [], START, START.replace(month=4))
+    assert not selection["reportable"]
+    with pytest.raises(ValueError, match="environment failure"):
+        m.assemble_report(selection, curves(3))
+
+
+def test_equivalent_timezone_representations_have_identical_population_digest() -> None:
+    from datetime import UTC
+    from zoneinfo import ZoneInfo
+
+    target = decision(0, 1.0, evaluation=True)
+    ny = ZoneInfo("America/New_York")
+    other = replace(
+        target,
+        decision_at=target.decision_at.astimezone(ny),
+        information_start=target.information_start.astimezone(ny),
+        features_available_at=target.features_available_at.astimezone(ny),
+    )
+    a = m.walk_forward([target], [], START, START.replace(month=4))
+    b = m.walk_forward([other], [], START.astimezone(UTC), START.replace(month=4).astimezone(UTC))
+    assert a["decision_population_sha256"] == b["decision_population_sha256"]

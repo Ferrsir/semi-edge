@@ -14,6 +14,8 @@ row in every model arm, counted separately; there is no imputation or substituti
 The rules gate uses the first two signs; the sector gate uses the third sign.
 Both receive the same available vector and rows, though their rules ignore the
 other coordinates. Logistic may use the whole vector, plus strategy identity.
+ATR14 here is the simple mean of the 14 true ranges, divided by reaction close;
+it is not Wilder smoothing. This makes the existing pre-outcome implementation explicit.
 
 These are earnings-study features, prospectively chosen for this new hypothesis;
 they are not an undocumented change to #234's original dip/trend collection.
@@ -24,6 +26,8 @@ Pooled logistic settings inherit #234: L2, C=1, probability threshold >=0.55,
 no class balancing, training-only standardization and fixed identity one-hot.
 Pin solver lbfgs, tolerance 1e-8, max_iter=1000, seed 20261203 and the locked
 scikit-learn version. Failure to converge means abstention, not different settings.
+An unavailable or mismatched dependency is an environment failure: retain its
+abstentions for audit but do not assemble an account-performance comparison from it.
 No threshold, model or feature search. Current supported identity is only
 peer_earnings_v1 (pooled across its peers); broader pooling needs reviewed adapters.
 

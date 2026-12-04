@@ -27,6 +27,7 @@ FEATURES = (
 )  # fmt: skip
 STRATEGIES = ("peer_earnings_v1",)
 THRESHOLD = 0.55
+SKLEARN_VERSION = "1.9.1"
 
 
 def features(
@@ -111,7 +112,7 @@ class Decision:
         if (
             type(self.values) is not tuple
             or len(self.values) != len(FEATURES)
-            or any(isinstance(x, bool) for x in self.values)
+            or any(type(x) is not float for x in self.values)
             or not all(math.isfinite(x) for x in self.values)
         ):
             raise ValueError("complete finite common feature vector required")
@@ -170,17 +171,15 @@ def fit_predict(
     ids = [r.decision.event_id for r in labels] + [r.event_id for r in candidates]
     if len(set(ids)) != len(ids):
         raise ValueError("duplicate event identity across training/evaluation")
-    train = [
-        r
-        for r in labels
-        if train_start <= r.decision.decision_at < cutoff
-        and max(r.outcome_end, r.label_available_at) < cutoff
-        and not any(
-            r.decision.information_start <= other.decision_at
-            and other.information_start <= r.outcome_end
-            for other in candidates
-        )
-    ]
+    reasons: Counter[str] = Counter()
+    train = []
+    for row in labels:
+        reason = _training_exclusion(row, train_start, cutoff, evaluation_start, candidates)
+        if reason is None:
+            train.append(row)
+        else:
+            reasons[reason] += 1
+    train.sort(key=lambda r: (r.decision.decision_at, r.decision.event_id))
     classes = Counter(r.profitable for r in train)
     strategies = Counter(r.decision.strategy for r in train)
     result: dict[str, Any] = {
@@ -188,12 +187,15 @@ def fit_predict(
         "train_start": train_start.isoformat(),
         "training_rows": len(train),
         "excluded_training_rows": len(labels) - len(train),
+        "excluded_training_by_reason": dict(reasons),
         "training_ids": [r.decision.event_id for r in train],
         "reason": None,
         "predictions": [],
     }
     enough = len(train) >= 1000 and min(classes.get(False, 0), classes.get(True, 0)) >= 100
-    enough = enough and all(strategies.get(s, 0) >= 100 for s in {r.strategy for r in candidates})
+    enough = enough and all(
+        strategies.get(s, 0) >= 100 for s in ({r.strategy for r in candidates} | set(strategies))
+    )
     if not enough:
         result["reason"] = "insufficient_training_evidence"
     else:
@@ -216,10 +218,33 @@ def fit_predict(
     return result
 
 
+def _training_exclusion(
+    row: Labelled,
+    start: datetime,
+    cutoff: datetime,
+    evaluation: datetime,
+    candidates: Sequence[Decision],
+) -> str | None:
+    if not start <= row.decision.decision_at < evaluation:
+        return "outside_training_window"
+    if row.decision.decision_at >= cutoff or row.outcome_end >= cutoff:
+        return "embargo"
+    if row.label_available_at >= cutoff:
+        return "late_label"
+    if any(
+        row.decision.information_start <= other.decision_at
+        and other.information_start <= row.outcome_end
+        for other in candidates
+    ):
+        return "overlap"
+    return None
+
+
 def _fit(
     train: Sequence[Labelled], candidates: Sequence[Decision]
 ) -> tuple[str | None, list[float]]:
     try:
+        import sklearn  # noqa: PLC0415
         from sklearn.compose import ColumnTransformer  # noqa: PLC0415
         from sklearn.exceptions import ConvergenceWarning  # noqa: PLC0415
         from sklearn.linear_model import LogisticRegression  # noqa: PLC0415
@@ -227,6 +252,8 @@ def _fit(
         from sklearn.preprocessing import OneHotEncoder, StandardScaler  # noqa: PLC0415
     except ImportError:
         return "research_dependency_unavailable", []
+    if sklearn.__version__ != SKLEARN_VERSION:
+        return "research_dependency_version_mismatch", []
     prepare = ColumnTransformer(
         [
             ("continuous", StandardScaler(), list(FEATURES)),
@@ -241,6 +268,8 @@ def _fit(
         prepare,
         LogisticRegression(
             C=1.0,
+            l1_ratio=0.0,
+            class_weight=None,
             solver="lbfgs",
             tol=1e-8,
             max_iter=1000,

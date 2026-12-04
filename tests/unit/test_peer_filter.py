@@ -150,6 +150,24 @@ def test_prediction_batch_cannot_change_training_scaling_or_earlier_predictions(
     assert first["predictions"][0] == second["predictions"][0]
 
 
+def test_runtime_version_mismatch_abstains_before_fit(monkeypatch: pytest.MonkeyPatch) -> None:
+    sklearn = pytest.importorskip("sklearn")
+    monkeypatch.setattr(sklearn, "__version__", "unfrozen-test-version")
+    result = f.fit_predict(training(), [decision(0, 1., evaluation=True)], START)
+    assert result["reason"] == "research_dependency_version_mismatch"
+    assert result["predictions"][0]["abstained"]
+
+
+def test_training_row_order_does_not_change_fit() -> None:
+    pytest.importorskip("sklearn")
+    rows = training()
+    candidates = [decision(0, 1., evaluation=True)]
+    first = f.fit_predict(rows, candidates, START)
+    second = f.fit_predict(list(reversed(rows)), candidates, START)
+    assert first["training_ids"] == second["training_ids"]
+    assert first["predictions"] == second["predictions"]
+
+
 @pytest.mark.parametrize("bad", ["clock", "features", "identity", "label", "duplicate", "quarter"])
 def test_bad_inputs_fail_closed(bad: str) -> None:
     row = decision(0, 1.0)
