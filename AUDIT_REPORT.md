@@ -862,3 +862,18 @@ was claimed by Claude. Codex applied and tested these pre-adapter corrections:
 Canonical uppercase ticker syntax also prevents case aliases creating distinct
 opportunities. The focused suite now has 53 synthetic passing cases, including
 the two review reproductions. No real events, outcomes or models were used.
+
+The subsequent scoped PASS recommended boundary hardening, completed before adapter use:
+
+- F-1123 (P2, FIXED): a bypass-constructed NaN feature could serialize to null and
+  become a valid missing feature on revalidation. Evidence now revalidates nested
+  instances and serializes nonfinite values as strings that strict validation rejects.
+- F-1124 (P3, FIXED): an extreme timezone conversion could escape as OverflowError.
+  It now produces an explicit validation error. The session-membership regression
+  also uses otherwise-valid chronology, so it actually exercises calendar membership.
+
+Invisible/control characters in identifiers/reasons are rejected, and JSON
+NaN/infinity/overflow and model_construct paths have dedicated regressions. The
+focused suite now has 63 synthetic tests. Alias mapping, explicit counterfactual
+outcomes and net-cost provenance remain adapter-level requirements; no real adapter
+consumes this ledger in this delivery.

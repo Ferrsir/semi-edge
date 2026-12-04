@@ -7,9 +7,16 @@ import json
 from datetime import UTC, datetime
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-Name = Annotated[str, Field(min_length=1, pattern=r"^\S+(?: \S+)*$")]
+
+def _printable(value: str) -> str:
+    if not value.isprintable():
+        raise ValueError("names must contain only printable characters")
+    return value
+
+
+Name = Annotated[str, Field(min_length=1, pattern=r"^\S+(?: \S+)*$"), AfterValidator(_printable)]
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Commit = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
 
@@ -17,13 +24,23 @@ Commit = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
 def _utc(value: datetime) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("timestamps must be timezone-aware")
-    return value.astimezone(UTC)
+    try:
+        return value.astimezone(UTC)
+    except OverflowError as exc:
+        raise ValueError("timestamp cannot be represented in UTC") from exc
 
 
 class Evidence(BaseModel):
     """Strict scalar/tuple evidence; construction never silently coerces inputs."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid", strict=True, allow_inf_nan=False)
+    model_config = ConfigDict(
+        frozen=True,
+        extra="forbid",
+        strict=True,
+        allow_inf_nan=False,
+        revalidate_instances="always",
+        ser_json_inf_nan="strings",
+    )
 
 
 class StrategyVersion(Evidence):

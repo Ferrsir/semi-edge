@@ -97,6 +97,49 @@ def test_noncanonical_symbol_rejected(symbol: str) -> None:
         event(symbol=symbol)
 
 
+def test_session_membership_is_checked_with_valid_chronology() -> None:
+    with pytest.raises(ValidationError, match="session start"):
+        window(fit_cutoff=at(28), test_start=at(29))
+
+
+def test_unrepresentable_utc_time_has_explicit_validation_error() -> None:
+    with pytest.raises(ValidationError, match="represented in UTC"):
+        Feature(
+            name="old",
+            value=1.0,
+            available_at=datetime(1, 1, 1, tzinfo=timezone(timedelta(hours=1))),
+        )
+
+
+@pytest.mark.parametrize("raw", ["NaN", "Infinity", "-Infinity", "1e400"])
+def test_json_nonfinite_feature_rejected(raw: str) -> None:
+    with pytest.raises(ValidationError):
+        Feature.model_validate_json(
+            '{"name":"x","value":' + raw + ',"available_at":"2026-11-01T14:30:00Z"}'
+        )
+
+
+def test_constructed_nonfinite_evidence_never_becomes_missing_on_round_trip() -> None:
+    malformed = Feature.model_construct(name="bad", value=float("nan"), available_at=None)
+    with pytest.raises(ValidationError):
+        event(features=(malformed,), disposition="unscorable", reason="invalid input")
+    original = event()
+    bypass = original.model_copy(
+        update={"features": (malformed,), "disposition": "unscorable", "reason": "invalid input"}
+    )
+    bad_ledger = EventLedger.model_construct(
+        schema_version="meta_event_ledger_v1", events=(bypass,)
+    )
+    with pytest.raises(ValidationError):
+        select_fold(bad_ledger, window())
+
+
+@pytest.mark.parametrize("name", ["\u200b", "name\ufeff", "name\x00"])
+def test_invisible_names_do_not_create_new_strategy_identity(name: str) -> None:
+    with pytest.raises(ValidationError, match="printable"):
+        strategy(strategy_id=name)
+
+
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf"), True, "1"])
 def test_invalid_numeric_feature_rejected(value: object) -> None:
     with pytest.raises(ValidationError):
