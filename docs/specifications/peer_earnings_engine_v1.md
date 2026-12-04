@@ -53,7 +53,8 @@ their own committed causal-feature/execution contract.
 Unexpected peer publications in `(decision_at, exit_close]` are flagged, including
 the overnight interval before entry. Retain the primary sample and gates; also
 report descriptive rule and paired means after removing contaminated events.
-Historical-import receipts are usable only for decisions before November 28, 2026
+Historical-import receipts are usable only for decisions from January 3, 2023
+00:00 America/New_York through before November 28, 2026
 00:00 America/New_York, the existing historical sample's end boundary. Receipts
 pin that cutoff. Forward-era events cannot be relabelled into the historical set.
 No collection or sample window is extended by this integrity check.
@@ -64,3 +65,9 @@ numpy/pandas/pyarrow/exchange-calendars/pydantic versions against `uv.lock`.
 Dependency or module-path disagreement blocks even a sparse sample. Event costs
 remain the frozen basis-point endpoint; fixed fees belong to matched account
 replays. The bootstrap uses non-circular contiguous session blocks.
+
+Nonpositive surprises make the AND rule false even with missing reaction bars;
+only positive surprises with unknown reactions enter unknown-rule coverage. Import
+chain package initializers are also pinned and path-checked. Transitive calendar
+and validation dependencies are locked, including tzdata on platforms that require
+it; the exact Python runtime is recorded. Multi-version ambiguity fails closed.

@@ -59,6 +59,8 @@ def _present(bars: Mapping[str, h6.Bars], symbols: Sequence[str], indices: range
 
 
 def _reaction(row: dict[str, Any], bars: Mapping[str, h6.Bars], i: int) -> bool:
+    if row["surprise"] <= 0:
+        row["rule"] = False
     if not _present(bars, (row["announcer"], "SPY", "SMH"), range(i - 1, i + 1)):
         return False
     spy = bars["SPY"].close

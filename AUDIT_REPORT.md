@@ -945,3 +945,13 @@ both produce fixed failure reasons without retaining the body. Existing assessme
 tests already exercise close/holiday/early-close and individual causal reason codes.
 Journal canonical period/calendar provenance, recovery, per-root capture quotas and
 meta-adapter hardening remain tracked prerequisites before real consumers.
+
+- F-1135 (P2, FIXED, journal follow-up at `26932b1`): historical usability omitted
+  the fixed sample's lower bound (already enforced by scoring). Receipts now pin
+  both bounds; tests cover exact cutoff and timely/late forward capture, with an
+  internal mocked clock and no CLI backdating option.
+- F-1136 (P2, FIXED): a known nonpositive surprise with absent reaction bars was
+  counted as an unknown rule candidate. The AND gate now preserves known false.
+- F-1137 (P2, FIXED): import-chain package initializers and transitive calendar/
+  validation dependencies were outside runtime binding. They are now checked,
+  ambiguous lock versions refuse and the Python runtime is recorded.

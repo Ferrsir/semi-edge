@@ -243,3 +243,25 @@ def test_journal_corruption_refused(tmp_path: Path, field: str) -> None:
     path.write_bytes(raw)
     with pytest.raises(ValueError, match=r"journal|capture|assessment|version"):
         p.read_record(path)
+
+
+@pytest.mark.parametrize("delta", [timedelta(0), timedelta(microseconds=1)])
+def test_forward_capture_exact_decision_boundary(tmp_path, monkeypatch, delta):
+    obs = observation(origin="forward_observation")
+    monkeypatch.setattr(p, "_utc_now", lambda: obs.decision_at + delta)
+    receipt = p.record(tmp_path, obs)
+    assert p.read_receipt(receipt)[1] == (delta == timedelta(0))
+
+
+@pytest.mark.parametrize(
+    ("moment", "usable"),
+    [
+        (p.HISTORICAL_IMPORT_START - timedelta(microseconds=1), False),
+        (p.HISTORICAL_IMPORT_START, True),
+        (p.HISTORICAL_IMPORT_BEFORE - timedelta(microseconds=1), True),
+        (p.HISTORICAL_IMPORT_BEFORE, False),
+    ],
+)
+def test_historical_origin_fixed_window_boundaries(moment, usable):
+    obs = observation().model_copy(update={"decision_at": moment})
+    assert p._origin_usable(obs, moment + timedelta(days=100)) == usable

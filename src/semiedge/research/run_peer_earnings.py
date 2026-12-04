@@ -25,6 +25,9 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import Field, ValidationError, field_validator
 
+import semiedge
+from semiedge import data as data_package
+from semiedge import research as research_package
 from semiedge.data import calendar as calendar_module
 from semiedge.data import quality as quality_module
 from semiedge.data.calendar import TradingCalendar
@@ -36,6 +39,8 @@ ROOT = Path(__file__).resolve().parents[3]
 SPEC = "docs/specifications/peer_earnings_v1.md"
 CONTRACT = "docs/specifications/peer_earnings_engine_v1.md"
 ENGINE_FILES = (
+    "src/semiedge/__init__.py", "src/semiedge/data/__init__.py",
+    "src/semiedge/research/__init__.py",
     SPEC, CONTRACT, "src/semiedge/research/peer_earnings.py",
     "src/semiedge/research/peer_earnings_engine.py", "src/semiedge/research/run_peer_earnings.py",
     "src/semiedge/research/h6.py", "src/semiedge/data/calendar.py",
@@ -206,7 +211,12 @@ def readiness(manifest_path: Path, inputs: Path, root: Path = ROOT) -> dict[str,
     """Hash and inspect evidence only. Never parses a daily bar or computes a return."""
     digest, blockers = engine_digest(root)
     blockers.extend(_runtime_blockers(root))
-    result: dict[str, Any] = {"ready": False, "blockers": blockers, "engine_sha256": digest}
+    result: dict[str, Any] = {
+        "ready": False,
+        "blockers": blockers,
+        "engine_sha256": digest,
+        "python_version": sys.version,
+    }
     try:
         body = manifest_path.read_bytes()
         manifest = _load_manifest(manifest_path)
@@ -236,6 +246,9 @@ def readiness(manifest_path: Path, inputs: Path, root: Path = ROOT) -> dict[str,
 
 def _runtime_blockers(root: Path) -> list[str]:
     modules = {
+        "src/semiedge/__init__.py": semiedge.__file__,
+        "src/semiedge/data/__init__.py": data_package.__file__,
+        "src/semiedge/research/__init__.py": research_package.__file__,
         "src/semiedge/research/run_peer_earnings.py": __file__,
         "src/semiedge/research/peer_earnings.py": evidence.__file__,
         "src/semiedge/research/peer_earnings_engine.py": engine.__file__,
@@ -250,9 +263,29 @@ def _runtime_blockers(root: Path) -> list[str]:
     ]
     try:
         lock = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
-        versions = {p["name"]: p["version"] for p in lock["package"] if "version" in p}
-        for name in ("numpy", "pandas", "pyarrow", "exchange-calendars", "pydantic"):
-            if metadata.version(name) != versions[name]:
+        versions: dict[str, set[str]] = {}
+        for package in lock["package"]:
+            if "version" in package:
+                versions.setdefault(package["name"], set()).add(package["version"])
+        required: tuple[str, ...] = (
+            "numpy",
+            "pandas",
+            "pyarrow",
+            "exchange-calendars",
+            "pydantic",
+            "pydantic-core",
+            "pyluach",
+            "toolz",
+            "python-dateutil",
+            "six",
+            "typing-extensions",
+            "annotated-types",
+            "typing-inspection",
+            "tzdata",
+            "korean-lunar-calendar",
+        )
+        for name in required:
+            if versions[name] != {metadata.version(name)}:
                 blockers.append(f"runtime_dependency_version_mismatch:{name}")
     except (OSError, ValueError, KeyError, metadata.PackageNotFoundError):
         blockers.append("runtime_dependency_verification_failed")

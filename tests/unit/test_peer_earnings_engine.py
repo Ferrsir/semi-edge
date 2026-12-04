@@ -134,6 +134,17 @@ def test_positive_surprise_is_strict(surprise: float) -> None:
     assert not bool(e.score([candidate(surprise=surprise)], bars(), SESSIONS).iloc[0]["rule"])
 
 
+@pytest.mark.parametrize("surprise", [-1.0, 0.0])
+def test_known_false_surprise_is_not_an_unknown_coverage_candidate(surprise):
+    bad = bars()
+    missing(bad["NVDA"], INDEX)
+    frame = e.score([candidate(surprise=surprise)], bad, SESSIONS)
+    assert frame.iloc[0]["rule"] == False  # noqa: E712 - numpy Boolean
+    combined = pd.concat([e.score([candidate()], bars(), SESSIONS), frame], ignore_index=True)
+    combined.loc[1, "event_id"] = "synthetic-distinct-excluded-event"
+    assert e.evaluate(combined, TEST_SESSIONS)["unscorable_share"] == 0.0
+
+
 def test_peer_spike_does_not_decide_announcer_signal() -> None:
     b = bars()
     before = e.score([candidate()], b, SESSIONS).iloc[0]

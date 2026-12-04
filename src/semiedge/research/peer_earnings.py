@@ -20,6 +20,7 @@ from semiedge.data.calendar import TradingCalendar
 
 VERSION = "peer_earnings_v1"
 HISTORICAL_IMPORT_BEFORE = datetime(2026, 11, 28, 5, tzinfo=UTC)
+HISTORICAL_IMPORT_START = datetime(2023, 1, 3, 5, tzinfo=UTC)
 GROUPS: tuple[tuple[str, ...], ...] = (
     ("NVDA", "AMD", "INTC"),
     ("AVGO", "MRVL", "ANET"),
@@ -168,7 +169,7 @@ def record(directory: Path, observation: Observation) -> Path:
     Receipts record actual UTC capture time and keep rejected observations too.
     The journal is local evidence, not a tamper-proof database or a running collector.
     """
-    captured = datetime.now(UTC)
+    captured = _utc_now()
     assessment = assess(observation)
     if captured < observation.announcement.release.available_at:
         raise ValueError("cannot capture evidence before its availability")
@@ -179,6 +180,7 @@ def record(directory: Path, observation: Observation) -> Path:
     payload = {
         "version": VERSION,
         "historical_import_before": HISTORICAL_IMPORT_BEFORE.isoformat(),
+        "historical_import_start": HISTORICAL_IMPORT_START.isoformat(),
         "captured_at": captured.isoformat(),
         "decision_usable": assessment.eligible and _origin_usable(observation, captured),
         "observation": observation.model_dump(mode="json"),
@@ -211,6 +213,7 @@ def read_receipt(path: Path, *, expected_sha256: str | None = None) -> tuple[Obs
         != {
             "version",
             "historical_import_before",
+            "historical_import_start",
             "captured_at",
             "decision_usable",
             "observation",
@@ -218,6 +221,7 @@ def read_receipt(path: Path, *, expected_sha256: str | None = None) -> tuple[Obs
         }
         or payload["version"] != VERSION
         or payload["historical_import_before"] != HISTORICAL_IMPORT_BEFORE.isoformat()
+        or payload["historical_import_start"] != HISTORICAL_IMPORT_START.isoformat()
     ):
         raise ValueError("invalid journal payload")
     observation = Observation.model_validate_json(_canonical(payload["observation"]))
@@ -243,8 +247,12 @@ def read_receipt(path: Path, *, expected_sha256: str | None = None) -> tuple[Obs
 
 def _origin_usable(observation: Observation, captured: datetime) -> bool:
     if observation.origin == "historical_import":
-        return observation.decision_at < HISTORICAL_IMPORT_BEFORE
+        return HISTORICAL_IMPORT_START <= observation.decision_at < HISTORICAL_IMPORT_BEFORE
     return captured <= observation.decision_at
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 def read_record(path: Path) -> Observation:
