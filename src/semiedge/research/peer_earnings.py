@@ -191,9 +191,11 @@ def record(directory: Path, observation: Observation) -> Path:
     return path
 
 
-def read_record(path: Path) -> Observation:
+def read_receipt(path: Path, *, expected_sha256: str | None = None) -> tuple[Observation, bool]:
     """Verify checksum, identity and derived assessment before returning an observation."""
     raw = path.read_bytes()
+    if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise ValueError("journal differs from expected manifest hash")
     envelope = json.loads(raw)
     if not isinstance(envelope, dict) or set(envelope) != {"payload", "sha256"}:
         raise ValueError("invalid journal envelope")
@@ -229,4 +231,9 @@ def read_record(path: Path) -> Observation:
     )
     if type(payload["decision_usable"]) is not bool or payload["decision_usable"] != usable:
         raise ValueError("journal decision usability mismatch")
-    return observation
+    return observation, usable
+
+
+def read_record(path: Path) -> Observation:
+    """Compatibility reader; decision engines must use read_receipt to retain usability."""
+    return read_receipt(path)[0]

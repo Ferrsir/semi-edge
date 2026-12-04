@@ -67,8 +67,53 @@ they are never silently repaired or overwritten. Local files are not tamper-proo
 
 This is callable infrastructure, not a running collector, populated forward ledger,
 or started prospective confirmation. Acquisition adapters, canonical peer input
-validation, reviewed signal/outcome engine, and a separately frozen executable
-account replay contract remain to be delivered after source feasibility is resolved.
+validation and an executable account replay contract remain pending. The next coding
+continuation added the signal/outcome engine and guarded offline runner described below.
+
+## Implemented continuation: engine, runner and fixed filter
+
+`peer_earnings_engine.py` now implements the frozen five-session event study,
+including selection before price availability, reaction-only gates, separate
+unknown/false signals, complete-path checks, fixed costs/stress, unexpected-release
+flags, sector-relative outcomes and paired 20-session block-bootstrap gates.
+It keeps excluded rows and cannot report overlapping event outcomes as account PnL.
+The implementation contract was committed at `ebd809c`, with pre-outcome
+clarifications at `c7ac969`; no actual peer study was run.
+
+`run_peer_earnings.py` provides three local commands:
+
+```powershell
+uv run --no-sync python -m semiedge.research.run_peer_earnings record --observation observation.json --journal data/peer-earnings/observations
+uv run --no-sync python -m semiedge.research.run_peer_earnings readiness --manifest docs/research/evidence/peer-inputs.json --inputs data/peer-earnings
+uv run --no-sync python -m semiedge.research.run_peer_earnings test --manifest docs/research/evidence/peer-inputs.json --inputs data/peer-earnings --output data/peer-earnings/result-v1
+```
+
+These are command forms, not claims that the example input/manifest exists. Record
+requires a truthful, fully supplied observation with source clocks/hashes. Readiness
+hashes raw bytes and validates receipts without parsing daily bars. Test first
+requires a committed manifest, clean committed engine/spec content, raw source and
+receipt hashes, exact U16/SPY/SMH bar coverage and a committed independent PASS
+record covering the exact engine/input digests. Engine text digests normalize CRLF
+to LF consistently with repository attributes; input evidence hashes remain raw.
+The PASS record points to the actual cross-provider review and explains archived
+availability and rights. Its existence is provenance bookkeeping, not cryptographic
+authentication of a reviewer; never create a fictitious approval to unlock a run.
+No such real manifest/review record has been created here.
+
+The test runner checks Alpaca/SIP/split provenance and aware fetch timestamps,
+parses the exact hashed bytes through the fixed test end, and reserves an exclusive
+output directory. `attempt.json` remains if a subsequent failure interrupts a run.
+No success/failure report or earlier evidence is overwritten. A new directory is
+not permission to retune or rerun the spent period.
+
+`peer_filter.py` adds the prospectively frozen shared eight-feature vector and
+fixed quarterly L2 logistic research fitter from `peer_filter_v1.md`. It uses
+three-year training, the 20-session embargo, observable labels, training-only
+scaling and the original sample minima. Insufficient evidence abstains. Known
+planted and shuffled-label controls use synthetic inputs only. The event runner
+does not silently call this fitter: real fitting still requires executable native
+labels and the matched account replay. No real model artifact or operational
+selector exists, and no neural challenger is implemented.
 
 ## Staged comparison
 
@@ -92,7 +137,10 @@ uv run mypy
 uv run bandit -q -r src/semiedge/research/peer_earnings.py
 ```
 
-Focused synthetic checks: `uv run pytest -q tests/unit/test_peer_earnings.py`.
+For optional research/dashboard coverage, install with
+`uv sync --locked --extra dashboard --group research` and use `uv run --no-sync`.
+Focused synthetic checks:
+`uv run --no-sync pytest -q tests/unit/test_peer_earnings.py tests/unit/test_peer_earnings_engine.py tests/unit/test_run_peer_earnings.py tests/unit/test_peer_filter.py`.
 They exercise early closes, holidays, the exact release-close boundary, causal
 availability, contamination of peer calendars, strict inputs, immutable identities,
 late receipts and corrupted journals. No market observations are test fixtures.
