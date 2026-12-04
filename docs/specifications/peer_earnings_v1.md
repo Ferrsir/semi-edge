@@ -46,7 +46,7 @@ evidence. For forward inputs retain actual local receipt time as well.
 Peer eligibility needs an archived as-of calendar: known next earnings publication
 after the planned exit, no peer earnings publication since the start of the New York
 calendar quarter containing the announcer release, and complete announcement coverage
-from that quarter start through decision. Calendar snapshots and coverage evidence
+from that quarter start through the completed reaction close. Calendar snapshots and coverage evidence
 must be available by decision. Missing times, inconsistent EPS basis, conflicting
 release dates, unknown next calendar event, incomplete coverage, duplicates and
 unsupported availability claims reject with explicit reasons. Never infer a release
@@ -81,8 +81,9 @@ Use split-adjusted Alpaca SIP price returns without dividends consistently. Appl
 the existing daily-bar invalid/placeholder/duplicate dispositions. Missing stock,
 SPY or SMH bars anywhere from reaction's prior session through exit make an event
 unscorable, counted by reason. Same-peer/same-decision candidates are all retained
-for research, but replay executes at most one, with announcer symbol ascending as
-the fixed tie break. No overlapping peer positions; no discretionary replacement.
+for research. Before applying any gate, the event comparison and replay both select
+at most one per peer/decision, with announcer symbol ascending as the fixed tie
+break. This same selected announcer is used by every arm. No overlapping peer positions; no discretionary replacement.
 
 Decision cost is 10 bps per side, stress 20 bps, with the same fixed fees as the
 existing replay. Primary event endpoint is peer entry-to-exit log price return
@@ -96,6 +97,10 @@ Compare identical eligible events, entry/exit clocks, costs and periods for:
 unfiltered peer entries; the rule gate; sector-only gate (SMH reaction return minus
 SPY > 0, without announcer surprise/reaction); and the proposed pooled logistic.
 Report paired rule-minus-sector-only differences as well as SMH-adjusted outcomes.
+For each unique eligible peer/decision j, define the paired endpoint
+`d_j = (I_rule,j - I_sector,j) * r_j`, with zero for rejected entries and `r_j`
+the same cost-adjusted SMH-relative outcome. Its mean over all scorable candidates
+is the incremental gate below; do not compare unrelated selected sample means.
 Compare portfolio results with zero-interest cash, matched-capital SMH over the
 same exposure intervals, and the unchanged core_exposure_v1 ETF replay from #239.
 The latter is a benchmark series, not an alpha hurdle rewritten after results.
@@ -137,7 +142,8 @@ after-cost evidence from simpler versions and a new prospective freeze first.
 
 The implementation in #248 first supplies a price-free causal observation adapter
 and exclusive-create journal. It records actual capture time; retrospective imports
-are labeled historical, never presented as events logged live. Journal completeness
+are labeled historical, never presented as events logged live. Late forward receipts
+are retained with decision_usable=false; they cannot become historical decision evidence. Journal completeness
 requires an explicitly operated ingestion process; no background process is implied.
 A prospective confirmation needs a reviewed start/end-date and pass-rule freeze
 before its first event. New events may be collected as evidence without claiming
@@ -155,3 +161,12 @@ Priority remains PEAD then peer earnings. Dip uses fresh executable quote eviden
 only; breadth compares identical entries with/without its frozen gate forward;
 subsector strength is deferred; divergence remains exploratory until separately
 frozen. No additional strategy is launched by this document.
+
+## Pre-outcome clarification, 2026-12-03
+
+Before any peer data or outcomes: calendar completeness ends at the completed
+reaction close, with receipt by the decision cutoff. Late forward receipts remain
+recorded but unusable for that decision. Deduplicate peer/decision candidates by
+announcer symbol before all gates, and compare paired zero-for-rejection endpoints
+on this common population. These clarify clock and comparison denominators; no
+price, horizon or model parameter was selected from a result.
