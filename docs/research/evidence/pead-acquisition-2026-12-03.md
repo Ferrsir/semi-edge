@@ -14,7 +14,8 @@ was loaded by `AppSettings` into process memory; it was never printed, placed in
 argument, committed or sent to another service. The only remote service contacted by this
 task was the approved Alpha Vantage earnings-history endpoint.
 
-Outcome reported by the fetcher:
+Outcome summary constructed by the session's reporting wrapper around `fetch` (not
+verbatim CLI stdout; the wrapper counts accepted responses and verifies prior hashes):
 
 ```json
 {"new_accepted":25,"accepted_total":50,"failed":{},"stopped":"daily_limit","prior_hashes_unchanged":true}
@@ -22,7 +23,8 @@ Outcome reported by the fetcher:
 
 All 25 prior response files retained their pre-run SHA-256 hashes. After completion, every
 accepted response's bytes were checked against its manifest hash; manifest membership is a
-subset of the frozen U60H universe. The raw responses remain local, outside this public repo.
+subset of the frozen U60H universe. Raw responses remain local, outside version control:
+the root-anchored `/data/` rule in `.gitignore` excludes the acquisition directory.
 
 Snapshot identifiers after today's batch (they will change after a later permitted batch):
 
@@ -32,11 +34,11 @@ Snapshot identifiers after today's batch (they will change after a later permitt
 
 ## Reproduction and next step
 
-This operation is deliberately not repeatable on the same calendar day. The public CLI for the
+This operation is deliberately not repeatable on the same America/New_York calendar day. The public CLI for the
 same acquisition path is:
 
 ```powershell
-python -m semiedge.research.earnings_history fetch --out C:/Users/ferri/projects/semi-edge/data/pead/earnings
+python -m semiedge.research.earnings_history fetch --out <DATA_ROOT>/pead/earnings
 ```
 
 Run from the correct locked worktree with `ALPHAVANTAGE_API_KEY` supplied securely in its
@@ -46,7 +48,7 @@ The fetcher records the run before sending requests and refuses a second run tod
 
 **The PEAD test may not run yet.** Ten symbols are missing, the original acquisition window
 is still active, and no completed canonical earnings-validation report has been committed.
-The next permitted batch is **2026-12-04**; it may request the remaining ten if the unchanged
+The next permitted batch is **2026-12-04, America/New_York**; it may request the remaining ten if the unchanged
 window/quota checks allow it. No automatic job was scheduled. After acquisition legitimately
 ends, generate and commit the canonical validation report, verify its coverage/permission
 flag, then run the already-reviewed one-shot test through its existing guards. Do not replace
