@@ -891,3 +891,34 @@ remains required. The review's purge concern was conditional on an unsupplied
 callee: the supplied fitter already purges label availability and overlapping
 information intervals, verified by explicit synthetic tests. Runtime versions are
 recorded; no changed model parameters, real fitting or outcomes were used.
+
+## Claude CLI ledger review (#243/#246), 2026-12-04
+
+Sectional reading review at `735605e` passed the supplied code/spec comparison but
+did not recommend merge before input hardening and test evidence. No test execution
+was claimed by Claude. Codex applied and tested these pre-adapter corrections:
+
+- F-1121 (P2, FIXED): a feature available before information_start could understate
+  the information window used by overlap purging. Such evidence is now rejected.
+- F-1122 (P2, FIXED): Pydantic model_copy/model_construct can bypass frozen-model
+  validation. select_fold now revalidates ledger and window at its public boundary;
+  duplicate events or a negative embargo injected by copy are rejected.
+
+Canonical uppercase ticker syntax also prevents case aliases creating distinct
+opportunities. The focused suite now has 53 synthetic passing cases, including
+the two review reproductions. No real events, outcomes or models were used.
+
+The subsequent scoped PASS recommended boundary hardening, completed before adapter use:
+
+- F-1123 (P2, FIXED): a bypass-constructed NaN feature could serialize to null and
+  become a valid missing feature on revalidation. Evidence now revalidates nested
+  instances and serializes nonfinite values as strings that strict validation rejects.
+- F-1124 (P3, FIXED): an extreme timezone conversion could escape as OverflowError.
+  It now produces an explicit validation error. The session-membership regression
+  also uses otherwise-valid chronology, so it actually exercises calendar membership.
+
+Invisible/control characters in identifiers/reasons are rejected, and JSON
+NaN/infinity/overflow and model_construct paths have dedicated regressions. The
+focused suite now has 63 synthetic tests. Alias mapping, explicit counterfactual
+outcomes and net-cost provenance remain adapter-level requirements; no real adapter
+consumes this ledger in this delivery.
