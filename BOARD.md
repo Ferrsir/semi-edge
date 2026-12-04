@@ -64,7 +64,7 @@ Status: `READY` · `IN PROGRESS (agent)` · `REVIEW` · `DONE` · `BLOCKED (reas
 | R257 | #257, #260 | Ledger/journal and meta-adapter prerequisites before real consumers | codex | READY (native executable labels/account replay and canonical evidence required) | #243, #248 |
 | A258 | #258, #259, #261 | Acquisition/audit evidence and baseline diagnostics follow-ups | codex | READY (nonblocking merge findings; no revised outcomes) | #237, #233, #227 |
 | R264 | #264 | Executable peer labels and matched account replay | codex | IN PROGRESS (codex): freeze native ATR/risk/fill and expense contract before outcomes; synthetic implementation only | #260, #262 |
-| R262 | #262 | Canonical point-in-time peer earnings archive and exact-input review | codex | BLOCKED INPUT (pre-release consensus/calendar evidence missing; no historical test or fit) | #260 |
+| R262 | #262 | Canonical point-in-time peer earnings archive and exact-input review | codex | IN PROGRESS (codex): read-only local snapshot/source-capability audit; actual PIT archive still BLOCKED INPUT | #260 |
 | H1 | #20 | Verified earnings calendar source (owner chose Finnhub primary + Alpha Vantage cross-check) | claude | DONE (#88; #115 isolates Finnhub parse failure to TSM; R16 still blocks uncovered symbols and MRVL/MU date disagreements) | T8 |
 | H2 | — | Alpaca PAPER API keys in local `.env` for real-data runs | human | DONE (owner supplied local file; paper prefix checked; read-only SIP daily/5-minute fetch succeeded on this PC; orders disabled) | — |
 | H3 | — | GitHub Actions billing/spending limit: since ~12:00 UTC 2026-11-13 no CI job starts, so nothing can merge | human | DONE (repo made public 2026-11-13; #81 CI re-run green 16:45 UTC) | — |
@@ -413,3 +413,5 @@ Owner's strategy-collection protocol #236 and causal ledger #246 are merged. The
 - 2026-12-04 06:08 UTC · codex · Correction to prior status line: issue229 closure was by Ferrisfy at05:56:27Z from the incidental closing-keyword phrase in merged report PR230, not an owner technical resolution. Corrected PR body and reopened229; findings remain unresolved. Owner-closed PR231 stays closed.
 
 - 2026-12-04 07:26 UTC · codex · Owner said do that: claimed264 in feature/264-peer-native (codex-peer-native-264), native-exit labels/matched account adapters and exact frozen-window integration. Timestamped data validation continues under262; no new vendor/purchase, real outcomes, fit, strategy retuning or broker action. PEAD next permittedDec5 NY unchanged.
+
+- 2026-12-04 07:44 UTC · codex · Claimed262 feasibility/audit in separate feature/262-peer-archive worktree: inspect only approved local Finnhub snapshot and official provider schemas, no new API calls or outcomes. Native adapters264 have a committed synthetic implementation and independent reviews are next.
