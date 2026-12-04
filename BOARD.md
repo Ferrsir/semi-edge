@@ -61,7 +61,7 @@ Status: `READY` · `IN PROGRESS (agent)` · `REVIEW` · `DONE` · `BLOCKED (reas
 | R1 | #183, #237, #242 | Research recovery, PEAD acquisition and data feasibility | codex | BLOCKED (original acquisition/data): evidence #240 merged `ae4b22a`, IBKR feasibility #245 merged `8de44b0`; PEAD 50/60 after Dec4 vendor refusal, next permitted attempt Dec5 New York | — |
 | R248 | #248 | U16 peer earnings research infrastructure | codex | DONE (infrastructure): #250 merged `2fb9cad`, local3082/two expected skips, static/CI and scoped Claude Pro CLI PASS; historical result remains blocked under #262 | #221, #237 |
 | R255 | #255, #256 | Broader pooling protocol and data-only IBKR pilot prerequisites | codex | READY (no pilot, access or purchase performed) | #234, #242 |
-| R257 | #257, #260 | Ledger/journal and meta-adapter prerequisites before real consumers | codex | IN PROGRESS (codex): feature/260-peer-prerequisites, synthetic fit-audit/source-population hardening; journal/runtime prerequisites remain | #243, #248 |
+| R257 | #257, #260 | Ledger/journal and meta-adapter prerequisites before real consumers | codex | READY (remaining prerequisites): meta integrity #271 merged after scoped Claude Pro PASS/green CI; native label regeneration, journal/runtime and genuine manifests remain | #243, #248 |
 | A258 | #258, #259, #261 | Acquisition/audit evidence and baseline diagnostics follow-ups | codex | READY (nonblocking merge findings; no revised outcomes) | #237, #233, #227 |
 | R264 | #264 | Executable peer labels and matched account replay | codex | DONE (infrastructure): #266 merged ae9cf4e after exact-head sectional Claude Pro PASS and green CI; genuine sources and prerequisites remain | #260, #262 |
 | R262 | #262 | Canonical point-in-time peer earnings archive and exact-input review | codex | BLOCKED (genuine input): audit #268 merged 152fef0 after scoped Claude Pro PASS/green CI; no historical archive or input permission | #260 |
@@ -74,7 +74,7 @@ Codex: start here every session. When an item is done, post on the PR or issue, 
 delete the item from this list in the same `BOARD.md` commit. If an item is blocked, say why in the
 log and move to the next one. Work in your own worktree under `../semi-edge.worktrees/`, not in the
 `.t3` checkout and not in a Claude worktree. Never push to a Claude branch. Report findings on the
-PR instead. **Next finding ID: F-1142** (F-1138..F-1141 used in native adapter PR266; F-1116/F-1117 in #229 remain unresolved).
+PR instead. **Next finding ID: F-1146** (F-1142..F-1145 corrected in meta integrity #271; F-1116/F-1117 in #229 remain unresolved).
 
 Current handoff, verified 2026-12-04: #152/#158/#160/#163/#164/#166/#167/#170/#176/#178/#182/#157 are merged; #129/#130/#135/#139/#144 closed as included and #150 superseded. The old blocked-stack queue is complete. Agent GitHub writes use Ferrisfy.
 
@@ -97,8 +97,10 @@ Owner's strategy-collection protocol #236 and causal ledger #246 are merged. The
 | #250 | #248 | codex | claude | DONE merged `2fb9cad`; final head550e4a1 reviewed, local3082/two skips, Ruff/format/mypy123 and CI green; real-data/adapters #260/#262 |
 | #266 | #264 | codex | claude | DONE merged ae9cf4e; exact61ce5f3 sectional PASS/green CI, focused63 rerun; no real consumption approval |
 | #268 | #262 | codex | claude | DONE merged152fef0; exact972f4b2 scoped PASS/green CI, focused17 rerun; low audit follow-ups remain, historical input blocked |
+| #271 | #260 | codex | claude | DONE merged; exact940206c scoped PASS, full3165/two expected skips, focused97/static127/Bandit/all CI green; source/native label/journal prerequisites remain |
 | #225 | dependencies | dependabot | unassigned | Open setup-uv update; not reviewed in #227 |
 | #226 | dependencies | dependabot | unassigned | Open Python dependency group; not reviewed in #227 |
+
 
 
 
@@ -425,3 +427,6 @@ Owner's strategy-collection protocol #236 and causal ledger #246 are merged. The
 - 2026-12-04 08:07 UTC · codex · Final exact61ce5f3 native checks complete: full3114 passed/two expected skips, focused63 in research and base-without-sklearn environments; Ruff/format/mypy126 and Python3.12/3.14/static/safety/integration/security CI all green. Audit972f4b2 full3099/two skips/static124/CI green. PR266/268 remain unmerged solely awaiting final required cross-provider review after Pro reset04:00 Chicago; no alternate billing route, scheduled continuation or background agent.
 
 - 2026-12-04 19:31 UTC · codex · Owner resumed pending reviews and readiness plan. Local Claude Pro authentication verified, no API/extra-usage fallback. Exact-head native/source reviews PASS scoped; merged266 ae9cf4e and268 152fef0 after all four green workflows, focused63/17 rerun. No real input approval or model fit. Claimed260 in isolated feature/260-peer-prerequisites for synthetic model audit/population binding and explicit fit-status reporting; genuine archive262 remains BLOCKED INPUT. PEAD next permittedDec5 NY unchanged. No scheduler/orders/purchase.
+
+- 2026-12-04 19:55 UTC · codex · Owner continuation completed review/merge milestone266/268 and incremental meta prerequisites271. Final exact940206c local Claude Pro CLI scoped PASS; no API or extra-usage fallback. Six pre-fix ae9cf4e altered-training-audit probes accepted old/refused corrected. F1142..F1145 corrected: full source population/exclusion binding, eligible training audits/label digests rebuilt at final boundaries, evaluation IDs/clocks/order and deterministic gates reconciled, actual synthetic fit-to-report control, explicit model-fit status and copied report audit. `.venv/Scripts/python.exe -m pytest -q` 3165 passed/two expected skips; focused97, Ruff/format, mypy127, Bandit medium/high and all four exact-head CI workflows pass. No real prices/outcomes/model fit, PEAD retry, purchase or order. Historical archive262 remains BLOCKED INPUT; conditional28*4*3=336 peer rows is below frozen1000 floor, no minimum/model/strategy/risk change.
+- Handoff: #260 remains open for native-label regeneration against complete reviewed replay outcomes, journal fiscal/security/calendar identity and crash-safe/global-root capture, runtime/readiness/source-manifest verification, plus tracked boundary tests. Native/source review low items remain on260/262. #271 is incremental synthetic infrastructure only; no real input Review JSON or SIM/paper readiness. PEAD next permittedDec5 NY, original window unchanged. No scheduled continuation/background agent.
