@@ -110,7 +110,9 @@ def _committed(root: Path, path: Path, body: bytes) -> bool:
     except ValueError:
         return False
     result = _git(root, "show", f"HEAD:{relative}")
-    return result.returncode == 0 and result.stdout == body.replace(b"\r\n", b"\n")
+    return result.returncode == 0 and result.stdout.replace(b"\r\n", b"\n") == body.replace(
+        b"\r\n", b"\n"
+    )
 
 
 def engine_digest(root: Path) -> tuple[str, list[str]]:

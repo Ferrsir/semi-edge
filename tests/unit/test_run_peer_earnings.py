@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -298,3 +299,16 @@ def test_naive_or_invalid_realized_report_clock_blocks_readiness(
     data["realized_reports"] = {"AMD": [clock]}
     write_json(manifest, data)
     assert "missing_or_invalid_manifest" in runner.readiness(manifest, inputs, repo)["blockers"]
+
+
+@pytest.mark.parametrize("git_bytes", [b"a\nb\n", b"a\r\nb\r\n"])
+@pytest.mark.parametrize("working_bytes", [b"a\nb\n", b"a\r\nb\r\n"])
+def test_committed_check_accepts_equivalent_line_endings_but_not_content_edits(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    git_bytes: bytes,
+    working_bytes: bytes,
+) -> None:
+    monkeypatch.setattr(runner, "_git", lambda *_: SimpleNamespace(returncode=0, stdout=git_bytes))
+    assert runner._committed(tmp_path, tmp_path / "config.yaml", working_bytes)
+    assert not runner._committed(tmp_path, tmp_path / "config.yaml", working_bytes + b"changed")
