@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
@@ -153,9 +153,10 @@ class NativeAccount(BaselineReplay):
     ) -> None:
         if not math.isfinite(expense) or expense < 0 or expense > self.cash:
             raise ValueError("invalid or unfunded data expense")
-        if any(not np.isfinite(rows[s].to_numpy()).all() for s in self.positions):
+        required = set(self.positions) | {entry.proposal.symbol for entry in self.entries}
+        if any(not np.isfinite(rows[s].to_numpy()).all() for s in required):
             raise NativeAccountingUnavailableError(
-                "held bar missing: native accounting unavailable"
+                "held or entry bar missing: native accounting unavailable"
             )
         self.cash -= expense
         self.open_session(day, rows)
@@ -192,6 +193,7 @@ class NativeAccount(BaselineReplay):
             if halt.kind not in {h.kind for h in self.latched}:
                 self.event(day, "ACCOUNT", halt.reason)
         self.latched = tuple(h for h in halts if h.kind is HaltKind.DRAWDOWN)[:1]
+        portfolio = replace(portfolio, halts=self.latched)
         self.curve.append(
             {
                 "session": day.isoformat(),
@@ -217,6 +219,8 @@ class NativeAccount(BaselineReplay):
             atr = self.current_atr[symbol]
             if atr is not None:
                 held.stop = max(held.stop, float(rows[symbol]["close"]) - 3 * atr)
+            else:
+                self.event(day, symbol, "atr_undefined")
         selected = (
             sorted(
                 (

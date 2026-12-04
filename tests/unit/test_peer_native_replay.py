@@ -344,3 +344,71 @@ def test_full_sample_partial_quarter_keeps_frozen_november_end():
         result["folds"][0]["fit_cutoff"]
         == meta.filter_model._boundaries(start)[1].astimezone(ZoneInfo("UTC")).isoformat()
     )
+
+
+def test_missing_entry_data_is_missing_outcome_not_an_executable_no_fill(setup):
+    bars, population, risk, costs = setup
+    for field in h6.FIELDS:
+        getattr(bars["AMD"], field)[INDEX + 1] = np.nan
+    (result,) = native.isolated_labels(population.opportunities, bars, DAYS, risk, costs)
+    assert result.disposition == "missing_outcome"
+    assert result.label is None
+
+
+@pytest.mark.parametrize("field", ["high", "low", "close"])
+def test_malformed_partial_entry_bar_refuses_before_any_label(setup, field):
+    bars, population, risk, costs = setup
+    getattr(bars["AMD"], field)[INDEX + 1] = np.nan
+    with pytest.raises(ValueError, match="cleaned complete rows"):
+        native.isolated_labels(population.opportunities, bars, DAYS, risk, costs)
+    acc = native.NativeAccount(
+        population.opportunities,
+        [o.decision.event_id for o in population.opportunities],
+        risk,
+        costs,
+    )
+    acc.step(
+        DAY, native.rows_at(bars, INDEX), {s: native.atr_at(b, INDEX) for s, b in bars.items()}, 0.0
+    )
+    with pytest.raises(native.NativeAccountingUnavailableError, match="entry bar missing"):
+        acc.step(
+            DAYS[INDEX + 1],
+            native.rows_at(bars, INDEX + 1),
+            {s: native.atr_at(b, INDEX + 1) for s, b in bars.items()},
+            0.0,
+        )
+    assert not any(e.get("side") == "buy" for e in acc.events)
+
+
+def test_trailing_stop_ratchets_at_close_and_only_protects_the_next_session(setup):
+    bars, *_ = setup
+    b = bars["AMD"]
+    b.open[INDEX + 1], b.close[INDEX + 1] = 100.0, 110.0
+    b.low[INDEX + 1], b.high[INDEX + 1] = 99.0, 111.0
+    acc = run(setup)
+    sell = next(e for e in acc.events if e.get("side") == "sell")
+    assert sell["reason"] == "stop_gap"
+    assert sell["session"] == DAYS[INDEX + 2].isoformat()
+
+
+def test_simultaneous_peers_rank_and_smh_cap_refusal_arise_from_native_fills(setup):
+    bars, _, risk, costs = setup
+    for symbol in ("AMAT", "LRCX", "CDNS", "SNPS"):
+        bars[symbol] = source()["SPY"]
+    candidates = [
+        candidate(DAY, "NVDA", "INTC"),
+        candidate(DAY),
+        candidate(DAY, "AMAT", "LRCX"),
+        candidate(DAY, "CDNS", "SNPS"),
+    ]
+    population = inputs.prepare(candidates, bars, DAYS)
+    acc = run((bars, population, risk, costs))
+    buys = [e["symbol"] for e in acc.events if e.get("side") == "buy"]
+    assert buys == ["AMD", "INTC", "LRCX"]
+    assert any(
+        e["symbol"] == "SNPS" and "max_positions" in e.get("reasons", ()) for e in acc.events
+    )
+    _, ctx = context(population)
+    matched, reason = accounts.smh_curve(acc, bars, DAYS, ctx, risk=risk, costs=costs)
+    assert matched is None
+    assert reason == "smh_matching_exceeds_unchanged_capital_or_position_cap"

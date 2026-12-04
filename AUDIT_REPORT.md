@@ -973,3 +973,25 @@ meta-adapter hardening remain tracked prerequisites before real consumers.
 - F-1137 (P2, FIXED): import-chain package initializers and transitive calendar/
   validation dependencies were outside runtime binding. They are now checked,
   ambiguous lock versions refuse and the Python runtime is recorded.
+
+## Claude CLI native adapter review (#264/#266), 2026-12-04
+
+Local Claude Pro CLI sectional reviews at `b3ef218` returned FAIL before real
+consumption. Reviewer read source only, executed no tests. No real-data outcome,
+label or model fit was used for any correction.
+
+- F-1138 (P2, FIXED): missing entry-session bars became an unfilled market
+  disposition. Native execution now checks pending entries as well as held paths
+  before fills; missing entry data produces missing_outcome, never a false label.
+- F-1139 (P3, FIXED): the risk audit view passed the prior drawdown latch to staging.
+  RiskManager already recomputes loss/drawdown checks, so unsafe entries were not
+  reproduced; the view now mirrors the baseline's freshly computed latch.
+
+The reported partial-NaN fail-open reproduction was prevented by the existing
+public `_validate_bars` boundary (the callee was unsupplied to the first review):
+partial rows already raise before fills; only cleaned all-NaN rows represent a
+missing observation. Added regressions prove that boundary and independently
+guard the internal step against partial pending-entry bars. No fabricated
+completed label can escape either path. Undefined trailing ATR is now logged.
+Additional tests cover a ratcheted stop effective next session and simultaneous
+alphabetically ranked peers with a naturally reached max-position/SMH cap refusal.
