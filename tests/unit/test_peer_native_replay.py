@@ -24,6 +24,13 @@ DAYS = CAL.sessions_in_range(date(2023, 1, 3), date(2024, 1, 18))
 INDEX = DAYS.index(DAY)
 
 
+@pytest.fixture(autouse=True)
+def synthetic_sparse_model_environment(monkeypatch):
+    # These are account-adapter tests, with fewer than1000 synthetic rows and
+    # no model fit. They must also run in default CI without optional sklearn.
+    monkeypatch.setattr(meta.filter_model, "_environment", lambda: (None, {"fixture": "synthetic"}))
+
+
 def source():
     result = {}
     for symbol in ("NVDA", "AMD", "INTC", "SMH", "SPY", "QQQ", "IWM"):
@@ -263,9 +270,12 @@ def context(population, expense=0.0):
     )
 
 
-def test_seven_arm_comparison_uses_native_curves_and_retains_abstention(setup):
+@pytest.mark.parametrize("bps", [10.0, 20.0])
+def test_seven_arm_comparison_uses_native_curves_and_retains_abstention(setup, bps):
     bars, population, risk, costs = setup
     selection, ctx = context(population, 0.01)
+    costs = costs.model_copy(update={"slippage_bps": bps})
+    ctx = ctx.model_copy(update={"transaction_cost_bps": int(bps)})
     report = accounts.replay_comparison(
         population, selection, ctx, bars, DAYS, risk=risk, costs=costs
     )
@@ -436,4 +446,29 @@ def test_native_and_model_exclusion_audits_must_agree(setup):
     )
     ctx = ctx.model_copy(update={"selection_sha256": selection["selection_sha256"]})
     with pytest.raises(ValueError, match="exclusion audit"):
+        accounts.replay_comparison(population, selection, ctx, bars, DAYS, risk=risk, costs=costs)
+
+
+def test_same_peer_later_announcement_cannot_replace_held_lot_or_extend_exit(setup):
+    bars, _, risk, costs = setup
+    population = inputs.prepare(
+        [candidate(DAY), candidate(DAYS[INDEX + 2], announcer="INTC")], bars, DAYS
+    )
+    acc = run((bars, population, risk, costs))
+    buys = [e for e in acc.events if e.get("side") == "buy"]
+    sells = [e for e in acc.events if e.get("side") == "sell"]
+    assert len(buys) == len(sells) == 1
+    assert buys[0]["event_id"] == sells[0]["event_id"]
+    assert sells[0]["session"] == DAYS[INDEX + 5].isoformat()
+    blocked = next(e for e in acc.events if e["reason"] == "held_overlap")
+    assert blocked["event_id"] != buys[0]["event_id"]
+
+
+def test_broken_model_environment_still_blocks_account_reporting(setup, monkeypatch):
+    bars, population, risk, costs = setup
+    monkeypatch.setattr(
+        meta.filter_model, "_environment", lambda: ("research_dependency_unavailable", {})
+    )
+    selection, ctx = context(population)
+    with pytest.raises(ValueError, match="reportable"):
         accounts.replay_comparison(population, selection, ctx, bars, DAYS, risk=risk, costs=costs)

@@ -127,7 +127,7 @@ class _NativeAccount(BaselineReplay):
             self.active_ids[symbol] = event_id
         elif detail.get("side") == "sell":
             event_id = self.active_ids.pop(symbol)
-        elif reason in ("risk_rejected", "gross_capacity"):
+        elif reason in ("risk_rejected", "gross_capacity", "held_overlap", "pending_overlap"):
             event_id = self.decision_ids.get(symbol)
         super().event(day, symbol, reason, **detail)
         event = self.events[-1]
@@ -235,7 +235,17 @@ class _NativeAccount(BaselineReplay):
         )
         self.earnings.current = {o.symbol: o for o in selected}
         self.decision_ids = {o.symbol: o.decision.event_id for o in selected}
-        return [self._proposal(o, rank, day, equity) for rank, o in enumerate(selected, 1)]
+        eligible = []
+        reserved = {entry.proposal.symbol for entry in self.entries}
+        for opportunity in selected:
+            if opportunity.symbol in self.positions:
+                self.event(day, opportunity.symbol, "held_overlap")
+            elif opportunity.symbol in reserved:
+                self.event(day, opportunity.symbol, "pending_overlap")
+            else:
+                eligible.append(opportunity)
+                reserved.add(opportunity.symbol)
+        return [self._proposal(o, rank, day, equity) for rank, o in enumerate(eligible, 1)]
 
     def _proposal(self, o: NativeOpportunity, rank: int, day: date, equity: float) -> EntryProposal:
         stop, target = o.close - 3 * o.atr, o.close + 10 * o.atr

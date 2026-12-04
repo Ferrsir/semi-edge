@@ -1006,3 +1006,19 @@ alphabetically ranked peers with a naturally reached max-position/SMH cap refusa
 Decision-stage gross-capacity audit events now bind the decision ID explicitly.
 Counterfactual labels remain separate from shared-account fills, and incomplete/
 unfunded data never becomes a false profitable label.
+
+- F-1141 (P3, hardened after `e15415e` review): an accounts reviewer raised a
+  conditional P1 held-lot overwrite if the unsupplied RiskManager accepted an
+  overlap. The reproduction on the actual unchanged manager produced one buy,
+  R08 duplicate_or_conflict rejection, and the original January16 synthetic exit;
+  no overwrite was reproduced. Native proposal construction now independently
+  logs/skips held/pending overlap before staging. Regression verifies retained
+  lot identity and original exit, with the second decision identified separately.
+
+The optional-model CI failure was a test dependency: synthetic sparse account
+fixtures assumed sklearn was installed. Their environment is now explicitly mocked
+without a fit; a separate regression proves real environment failures still block
+reporting. No production dependency guard or model minimum was weakened. ETF
+standalone adapters now also validate cleaned bars; 10/20bps native comparison
+contexts are both exercised. Final exact-head cross-review is pending the owner's
+Claude Pro window reset; no usage/API fallback is authorized.

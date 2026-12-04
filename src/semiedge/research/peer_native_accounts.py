@@ -13,7 +13,7 @@ import pandas as pd
 from semiedge.backtest.core_exposure import BaselineReplay
 from semiedge.config.models import CostSettings, RiskLimits
 from semiedge.data.calendar import TradingCalendar
-from semiedge.research import h6
+from semiedge.research import h6, peer_earnings_engine
 from semiedge.research import peer_meta_evaluation as meta
 from semiedge.research.peer_native_inputs import NativePopulation
 from semiedge.research.peer_native_replay import run_account, validate_settings
@@ -53,6 +53,7 @@ def etf_curve(
     costs: CostSettings,
 ) -> meta.AccountCurve:
     validate_settings(risk, costs)
+    peer_earnings_engine._validate_bars(bars, len(sessions))
     features = {}
     for symbol in SYMBOLS:
         if symbol not in bars:
