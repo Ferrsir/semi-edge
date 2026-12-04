@@ -93,8 +93,18 @@ def _validate(status: int, body: bytes, api_key: str) -> tuple[str | None, list[
     try:
         raw = json.loads(body, object_pairs_hook=_pairs)
         json.dumps(raw, allow_nan=False)
-    except (ValueError, UnicodeError):
+    except (ValueError, UnicodeError, RecursionError):
         return "malformed_json", []
+    pending = [raw]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str) and api_key in item:
+            return "credential_echo", []
+        if isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
     if not isinstance(raw, dict) or not isinstance(raw.get("earningsCalendar"), list):
         return "missing_calendar", []
     if any(k in raw for k in ("error", "Error", "Information", "Note")):

@@ -172,7 +172,7 @@ def score(
             row["status"] = "ok"
             _outcome(row, bars, i)
             row["contaminated"] = any(
-                cal.session_open(sessions[i + 1]) <= t <= cal.session_close(sessions[i + 5])
+                row["decision_at"] < t <= cal.session_close(sessions[i + 5])
                 for t in reports.get(row["peer"], ())
             )
     return pd.DataFrame(rows, columns=list(COLUMNS))
@@ -237,6 +237,12 @@ def evaluate(frame: pd.DataFrame, sessions: list[date]) -> dict[str, Any]:
         "mean_r": mean, "rule_lower_95": bounds[0], "mean_paired": incremental,
         "paired_lower_95": bounds[1], "stress_mean_r": stress, "mean_r_by_year": year_means,
         "contaminated_ok_events": int(ok["contaminated"].sum()),
+        "uncontaminated_sensitivity": {
+            "note": "descriptive only; original population and gates unchanged",
+            "all_ok_events": int((~ok["contaminated"].astype(bool)).sum()),
+            "rule": _describe(signal.loc[~signal["contaminated"].astype(bool)]),
+            "mean_paired": _mean(ok.loc[~ok["contaminated"].astype(bool)], "paired"),
+        },
         "arms": {name: _describe(part) for name, part in (
             ("unfiltered", ok), ("rule", signal), ("sector", ok.loc[ok["sector"].eq(True)])
         )},

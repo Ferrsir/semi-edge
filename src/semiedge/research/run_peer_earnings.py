@@ -15,7 +15,9 @@ import json
 import shutil
 import subprocess  # nosec B404
 import sys
+import tomllib
 from datetime import datetime
+from importlib import metadata
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Literal
@@ -23,6 +25,8 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import Field, ValidationError, field_validator
 
+from semiedge.data import calendar as calendar_module
+from semiedge.data import quality as quality_module
 from semiedge.data.calendar import TradingCalendar
 from semiedge.research import h6
 from semiedge.research import peer_earnings as evidence
@@ -201,6 +205,7 @@ def _check_inputs(
 def readiness(manifest_path: Path, inputs: Path, root: Path = ROOT) -> dict[str, Any]:
     """Hash and inspect evidence only. Never parses a daily bar or computes a return."""
     digest, blockers = engine_digest(root)
+    blockers.extend(_runtime_blockers(root))
     result: dict[str, Any] = {"ready": False, "blockers": blockers, "engine_sha256": digest}
     try:
         body = manifest_path.read_bytes()
@@ -227,6 +232,31 @@ def readiness(manifest_path: Path, inputs: Path, root: Path = ROOT) -> dict[str,
         blockers.append("missing_or_invalid_independent_review")
     result.update(ready=not blockers, receipt_count=len(candidates), manifest_sha256=_sha(body))
     return result
+
+
+def _runtime_blockers(root: Path) -> list[str]:
+    modules = {
+        "src/semiedge/research/run_peer_earnings.py": __file__,
+        "src/semiedge/research/peer_earnings.py": evidence.__file__,
+        "src/semiedge/research/peer_earnings_engine.py": engine.__file__,
+        "src/semiedge/research/h6.py": h6.__file__,
+        "src/semiedge/data/calendar.py": calendar_module.__file__,
+        "src/semiedge/data/quality.py": quality_module.__file__,
+    }
+    blockers = [
+        f"runtime_module_path_mismatch:{relative}"
+        for relative, actual in modules.items()
+        if actual is None or Path(actual).resolve() != (root / relative).resolve()
+    ]
+    try:
+        lock = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
+        versions = {p["name"]: p["version"] for p in lock["package"] if "version" in p}
+        for name in ("numpy", "pandas", "pyarrow", "exchange-calendars", "pydantic"):
+            if metadata.version(name) != versions[name]:
+                blockers.append(f"runtime_dependency_version_mismatch:{name}")
+    except (OSError, ValueError, KeyError, metadata.PackageNotFoundError):
+        blockers.append("runtime_dependency_verification_failed")
+    return blockers
 
 
 def run(manifest_path: Path, inputs: Path, output: Path, root: Path = ROOT) -> dict[str, Any]:

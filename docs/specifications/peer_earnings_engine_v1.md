@@ -48,3 +48,19 @@
 The existing PEAD runner and its one-shot acquisition/validation rules stay unchanged.
 The common account replay and fitted logistic filter remain subsequent work with
 their own committed causal-feature/execution contract.
+# Pre-outcome review clarifications
+
+Unexpected peer publications in `(decision_at, exit_close]` are flagged, including
+the overnight interval before entry. Retain the primary sample and gates; also
+report descriptive rule and paired means after removing contaminated events.
+Historical-import receipts are usable only for decisions before November 28, 2026
+00:00 America/New_York, the existing historical sample's end boundary. Receipts
+pin that cutoff. Forward-era events cannot be relabelled into the historical set.
+No collection or sample window is extended by this integrity check.
+
+Before readiness, the runner checks actual imported engine/evidence/h6/calendar/
+quality module locations against reviewed repository paths and verifies installed
+numpy/pandas/pyarrow/exchange-calendars/pydantic versions against `uv.lock`.
+Dependency or module-path disagreement blocks even a sparse sample. Event costs
+remain the frozen basis-point endpoint; fixed fees belong to matched account
+replays. The bootstrap uses non-circular contiguous session blocks.

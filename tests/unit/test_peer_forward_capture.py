@@ -76,3 +76,16 @@ def test_missing_key_refuses_before_writing_or_network(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="missing"):
         c.capture(tmp_path, " ", http_get=lambda *_: pytest.fail("network"))
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        (b"[" * 20000, "malformed_json"),
+        (b'{"earningsCalendar":[],"note":"\\u0053YNTHETIC_SECRET"}', "credential_echo"),
+    ],
+)
+def test_nested_or_escaped_secret_response_is_not_saved(body, reason):
+    from semiedge.research.peer_forward_capture import _validate
+
+    assert _validate(200, body, "SYNTHETIC_SECRET") == (reason, [])

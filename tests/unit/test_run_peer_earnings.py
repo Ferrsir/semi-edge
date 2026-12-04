@@ -33,6 +33,7 @@ def bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path,
     inputs.mkdir()
     # Stub repository tracking only. Every input and execution below is synthetic.
     monkeypatch.setattr(runner, "_committed", lambda *_: True)
+    monkeypatch.setattr(runner, "_runtime_blockers", lambda *_: [])
     for name in runner.ENGINE_FILES:
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -215,12 +216,23 @@ def test_manifest_schema_coverage_and_source_proof_gate(
         review["engine_sha256"] = "0" * 64
         write_json(review_path, review)
     write_json(manifest, data)
+    if fault != "wrong_review":
+        review_path = repo / data["review_path"]
+        review = json.loads(review_path.read_bytes())
+        review["manifest_sha256"] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        write_json(review_path, review)
     result = runner.readiness(manifest, inputs, repo)
     assert not result["ready"]
-    assert (
-        "review_does_not_cover_exact_engine_and_inputs" in result["blockers"]
-        or fault == "wrong_review"
-    )
+    expected = {
+        "coverage": "bar_symbol_coverage_must_be_exact_U16_SPY_SMH",
+        "escape": "missing_or_unsafe_input:../outside-source.json",
+        "raw_evidence": "missing_raw_source_evidence:",
+        "duplicate": "duplicate_event_identity",
+        "wrong_review": "review_does_not_cover_exact_engine_and_inputs",
+    }[fault]
+    assert any(expected in reason for reason in result["blockers"])
+    if fault != "wrong_review":
+        assert "review_does_not_cover_exact_engine_and_inputs" not in result["blockers"]
 
 
 def test_duplicate_json_manifest_refused(bundle: tuple[Path, Path, Path]) -> None:
@@ -312,3 +324,13 @@ def test_committed_check_accepts_equivalent_line_endings_but_not_content_edits(
     monkeypatch.setattr(runner, "_git", lambda *_: SimpleNamespace(returncode=0, stdout=git_bytes))
     assert runner._committed(tmp_path, tmp_path / "config.yaml", working_bytes)
     assert not runner._committed(tmp_path, tmp_path / "config.yaml", working_bytes + b"changed")
+
+
+def test_runtime_checks_actual_import_path_and_locked_packages(monkeypatch, tmp_path):
+    assert not runner._runtime_blockers(runner.ROOT)
+    monkeypatch.setattr(runner.engine, "__file__", str(tmp_path / "shadow.py"))
+    assert any("runtime_module_path_mismatch" in b for b in runner._runtime_blockers(runner.ROOT))
+    monkeypatch.setattr(runner.metadata, "version", lambda *_: "0.0.0-SYNTHETIC")
+    assert any(
+        "runtime_dependency_version_mismatch" in b for b in runner._runtime_blockers(runner.ROOT)
+    )

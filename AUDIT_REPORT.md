@@ -922,3 +922,26 @@ NaN/infinity/overflow and model_construct paths have dedicated regressions. The
 focused suite now has 63 synthetic tests. Alias mapping, explicit counterfactual
 outcomes and net-cost provenance remain adapter-level requirements; no real adapter
 consumes this ledger in this delivery.
+
+## Claude CLI peer engine/journal review (#248/#250), 2026-12-04
+
+At `21061a5`, the wider supplied engine and journal sections returned FAIL. The
+reviewer executed no tests; no historical outcomes or real model fitting occurred.
+
+- F-1130 (P2, FIXED): a late forward observation could claim historical origin.
+  Record/read now bind a fixed pre-November-28 historical decision cutoff, matching
+  the frozen sample boundary. Relabelling a forward-era event stays unusable.
+- F-1131 (P2, FIXED): contamination started at the entry open, missing overnight
+  peer releases after decision. It now covers `(decision_at, exit_close]`.
+- F-1132 (P2, FIXED): contamination sensitivity was absent. Descriptive rule and
+  paired means excluding contaminated events are reported without changing gates.
+- F-1133 (P2, FIXED): hashed source did not bind actual import locations/runtime.
+  Readiness checks imported module paths and five installed locked dependencies.
+- F-1134 (P2, FIXED): mutated-manifest tests passed on an unrelated stale review
+  hash. They now refresh that hash and assert each intended blocker independently.
+
+Additional collector regressions cover recursive JSON and escaped credential echoes;
+both produce fixed failure reasons without retaining the body. Existing assessment
+tests already exercise close/holiday/early-close and individual causal reason codes.
+Journal canonical period/calendar provenance, recovery, per-root capture quotas and
+meta-adapter hardening remain tracked prerequisites before real consumers.

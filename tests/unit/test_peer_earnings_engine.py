@@ -102,6 +102,33 @@ def test_exact_gate_clocks_costs_and_paired_sector_control() -> None:
     assert e.score([candidate()], b, SESSIONS).iloc[0]["paired"] == 0
 
 
+@pytest.mark.parametrize("origin", ["forward_observation", "historical_import"])
+def test_forward_era_event_cannot_become_historical_by_relabelling(tmp_path, origin):
+    obs = candidate(day=date(2026, 12, 3)).observation.model_copy(update={"origin": origin})
+    path = p.record(tmp_path / origin, obs)
+    assert not p.read_receipt(path)[1]
+    payload = json.loads(path.read_bytes())["payload"]
+    assert payload["historical_import_before"] == p.HISTORICAL_IMPORT_BEFORE.isoformat()
+
+
+def test_preopen_peer_release_is_flagged_without_changing_primary_gate():
+    release = CAL.session_open(SESSIONS[INDEX + 1]) - timedelta(hours=2)
+    frame = e.score([candidate()], bars(), SESSIONS, {"AMD": [release]})
+    result = e.evaluate(frame, TEST_SESSIONS)
+    assert bool(frame.iloc[0]["contaminated"])
+    assert bool(frame.iloc[0]["rule"])
+    assert result["rule_events"] == 1
+    assert result["contaminated_ok_events"] == 1
+    assert result["uncontaminated_sensitivity"]["rule"]["n"] == 0
+    assert result["uncontaminated_sensitivity"]["mean_paired"] is None
+
+
+def test_report_at_decision_does_not_become_unexpected_hold_contamination():
+    obs = candidate().observation
+    frame = e.score([candidate()], bars(), SESSIONS, {"AMD": [obs.decision_at]})
+    assert not bool(frame.iloc[0]["contaminated"])
+
+
 @pytest.mark.parametrize("surprise", [-1.0, 0.0])
 def test_positive_surprise_is_strict(surprise: float) -> None:
     assert not bool(e.score([candidate(surprise=surprise)], bars(), SESSIONS).iloc[0]["rule"])
