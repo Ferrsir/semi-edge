@@ -60,7 +60,7 @@ Status: `READY` · `IN PROGRESS (agent)` · `REVIEW` · `DONE` · `BLOCKED (reas
 | A172 | #172, #227, #229 | Independent code review and audit findings | codex | IN PROGRESS (codex): report #230 merged `45d55df`; #229 unresolved/reopened after report keyword auto-close; #231 owner-closed unmerged; report clarifications #261 | — |
 | R1 | #183, #237, #242 | Research recovery, PEAD acquisition and data feasibility | codex | BLOCKED (original acquisition/data): evidence #240 merged `ae4b22a`, IBKR feasibility #245 merged `8de44b0`; PEAD 50/60 after Dec4 vendor refusal, next permitted attempt Dec5 New York | — |
 | R248 | #248 | U16 peer earnings research infrastructure | codex | DONE (infrastructure): #250 merged `2fb9cad`, local3082/two expected skips, static/CI and scoped Claude Pro CLI PASS; historical result remains blocked under #262 | #221, #237 |
-| R255 | #255, #256 | Broader pooling protocol and data-only IBKR pilot prerequisites | codex | IN PROGRESS (codex #255): owner requested price-only protocol, executable adapters and coverage; feature/255-price-protocol. #256 remains READY, no pilot/access/purchase | #234, #242 |
+| R255 | #255, #275, #256 | Price-only collection protocol, native labels and coverage; data-pilot prerequisites | codex | IN PROGRESS (codex #275): feature/275-price-collection; #255 protocol274 has docs PASS, awaits CI/merge; #256 remains READY, no access/purchase | #234, #242 |
 | R257 | #257, #260 | Ledger/journal and meta-adapter prerequisites before real consumers | codex | READY (remaining prerequisites): meta integrity #271 merged after scoped Claude Pro PASS/green CI; native label regeneration, journal/runtime and genuine manifests remain | #243, #248 |
 | A258 | #258, #259, #261 | Acquisition/audit evidence and baseline diagnostics follow-ups | codex | READY (nonblocking merge findings; no revised outcomes) | #237, #233, #227 |
 | R264 | #264 | Executable peer labels and matched account replay | codex | DONE (infrastructure): #266 merged ae9cf4e after exact-head sectional Claude Pro PASS and green CI; genuine sources and prerequisites remain | #260, #262 |
@@ -74,7 +74,7 @@ Codex: start here every session. When an item is done, post on the PR or issue, 
 delete the item from this list in the same `BOARD.md` commit. If an item is blocked, say why in the
 log and move to the next one. Work in your own worktree under `../semi-edge.worktrees/`, not in the
 `.t3` checkout and not in a Claude worktree. Never push to a Claude branch. Report findings on the
-PR instead. **Next finding ID: F-1146** (F-1142..F-1145 corrected in meta integrity #271; F-1116/F-1117 in #229 remain unresolved).
+PR instead. **Next finding ID: F-1147** (F-1142..F-1145 corrected in meta integrity #271; F-1116/F-1117 in #229 remain unresolved).
 
 Current handoff, verified 2026-12-04: #152/#158/#160/#163/#164/#166/#167/#170/#176/#178/#182/#157 are merged; #129/#130/#135/#139/#144 closed as included and #150 superseded. The old blocked-stack queue is complete. Agent GitHub writes use Ferrisfy.
 
@@ -432,3 +432,5 @@ Owner's strategy-collection protocol #236 and causal ledger #246 are merged. The
 - Handoff: #260 remains open for native-label regeneration against complete reviewed replay outcomes, journal fiscal/security/calendar identity and crash-safe/global-root capture, runtime/readiness/source-manifest verification, plus tracked boundary tests. Native/source review low items remain on260/262. #271 is incremental synthetic infrastructure only; no real input Review JSON or SIM/paper readiness. PEAD next permittedDec5 NY, original window unchanged. No scheduled continuation/background agent.
 
 - 2026-12-04 23:52 UTC · codex · Owner selected broader price-only collection using existing data. Claimed255 in isolated feature/255-price-protocol (codex-price-protocol-255): freeze member-specific sample handling, label/censoring/fit clocks, controls and execution conventions before counts/outcomes. Implementation/adapters and training coverage follow as a separate issue after protocol review. No new source, risk/model threshold change, PEAD retry or activation; old failures remain exploratory inputs, not fresh confirmation.
+
+- 2026-12-04 23:58 UTC · codex · Price-only #255 protocol274 at721b615 has local Claude Pro docs-only PASS; final CI still queued, merge rejected by required-check gate and will wait. Claimed implementation275 in isolated feature/275-price-collection (codex-price-collection-275), stacked on frozen protocol. Freeze control/identity/candidate semantics before implementation. No actual source counts/outcomes, fit, source request, PEAD retry or orders. F1146 is protocol clarification; nextF1147.
