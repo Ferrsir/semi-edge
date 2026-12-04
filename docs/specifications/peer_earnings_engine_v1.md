@@ -33,10 +33,11 @@
   Coverage with an empty population fails closed. No bootstrap is attempted on a
   truncated calendar or malformed table. Gate output contains no JSON NaN/infinity.
 - A historical runner requires a committed input manifest, clean/committed engine,
-  and an exact-head committed independent PASS review artifact **before** opening
+  and a committed independent PASS review artifact for exact engine content **before** opening
   bar files. The manifest pins spec/engine versions, evidence receipt hashes,
   approved-source raw evidence hashes and daily-bar hashes, plus verification of
-  historical availability/rights. A Boolean supplied on the CLI cannot waive this.
+  historical availability/rights. The review pins the digest of the engine files/specs, excluding the review artifact
+  itself to avoid a self-referential commit hash. A Boolean CLI flag cannot waive this.
 - Validation/readiness may hash raw bytes and validate receipt/source contracts,
   but must not parse daily bars or compute any return. Readiness reports all
   blockers. Test output is exclusive-create, so reruns cannot overwrite results.
