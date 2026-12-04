@@ -870,3 +870,24 @@ Strict positivity/zero rejection matches the peer strategy spec. The review's
 conditional nonfinite-input concern was not reproduced: inherited strict Pydantic
 configuration already rejects NaN/infinity; dedicated cost/exposure regressions
 confirm it. No actual peer outcome or real model fit was used for these corrections.
+
+Follow-up sectional reviews at `3b74ef7` confirmed the earlier fixes and identified
+these remaining assembly contracts (all corrected before real model evaluation):
+
+- F-1125 (P2, FIXED): missing-feature failures had no common-population counter.
+  feature_population now retains fixed exclusion reasons once for every model arm;
+  walk-forward audit carries those exclusions alongside eligible decisions.
+- F-1126 (P2, FIXED): reportability used an error denylist. It now permits only
+  known valid fitted/insufficient-evidence/nonconvergence states, and dependency
+  validation precedes sample minima so a sparse sample cannot hide a broken environment.
+- F-1127 (P2, FIXED): account binding identified features but not model selections
+  and training evidence. Selection checksums now cover the interval, audit, fold
+  training-evidence hashes and selected IDs; assembly rejects altered payloads and
+  inconsistent predictions and binds replay context to that complete selection.
+
+Hashes provide integrity/identity assertions, not authentication of market data
+or proof that replay accounting is true. Independent canonical input/replay review
+remains required. The review's purge concern was conditional on an unsupplied
+callee: the supplied fitter already purges label availability and overlapping
+information intervals, verified by explicit synthetic tests. Runtime versions are
+recorded; no changed model parameters, real fitting or outcomes were used.

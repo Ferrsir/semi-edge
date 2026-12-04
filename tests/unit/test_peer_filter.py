@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -11,6 +12,14 @@ import pytest
 from test_peer_earnings_engine import INDEX, SESSIONS, bars, candidate, missing
 
 from semiedge.research import peer_filter as f
+
+
+@pytest.fixture(autouse=True)
+def isolated_optional_dependency_for_sample_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    if importlib.util.find_spec("sklearn") is None:
+        # Numerical fit controls skip without the optional group; sample gates remain testable.
+        monkeypatch.setattr(f, "_environment", lambda: (None, {"synthetic": "only"}))
+
 
 START = datetime(2026, 1, 1, tzinfo=ZoneInfo("America/New_York"))
 
@@ -156,6 +165,23 @@ def test_runtime_version_mismatch_abstains_before_fit(monkeypatch: pytest.Monkey
     result = f.fit_predict(training(), [decision(0, 1.0, evaluation=True)], START)
     assert result["reason"] == "research_dependency_version_mismatch"
     assert result["predictions"][0]["abstained"]
+
+
+def test_version_failure_is_not_masked_by_small_sample(monkeypatch: pytest.MonkeyPatch) -> None:
+    sklearn = pytest.importorskip("sklearn")
+    monkeypatch.setattr(sklearn, "__version__", "unfrozen-test-version")
+    result = f.fit_predict(training(10), [decision(0, 1.0, evaluation=True)], START)
+    assert result["reason"] == "research_dependency_version_mismatch"
+    assert result["environment_failure"]
+
+
+def test_missing_feature_population_is_counted_once_for_every_arm() -> None:
+    b = bars()
+    missing(b["SPY"], INDEX)
+    result = f.feature_population([candidate().observation], b, SESSIONS)
+    assert result["vectors"] == {}
+    assert result["counts"] == {"missing_or_invalid_feature": 1}
+    assert len(result["exclusions"]) == 1
 
 
 def test_training_row_order_does_not_change_fit() -> None:

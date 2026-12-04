@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 from datetime import date, timedelta
 
@@ -14,9 +15,16 @@ from semiedge.research import peer_filter as f
 from semiedge.research import peer_meta_evaluation as m
 
 
+@pytest.fixture(autouse=True)
+def isolated_model_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    # These tests isolate assembly/sample gates; environment failure has its own explicit case.
+    monkeypatch.setattr(f, "_environment", lambda: (None, {"synthetic": "only"}))
+
+
 def context(n: int = 30, expense: float = 0.0) -> m.ComparisonContext:
     sessions = TradingCalendar("XNYS").sessions_in_range(date(2024, 1, 2), date(2024, 6, 1))[:n]
     return m.ComparisonContext(
+        selection_sha256="f" * 64,
         decision_population_sha256="e" * 64,
         source_manifest_sha256="a" * 64,
         specification_sha256="b" * 64,
@@ -174,11 +182,12 @@ def test_account_binding_rejects_wrong_population_or_selected_ids() -> None:
         raw = curve.model_dump()
         raw["context"]["sessions"] = sessions
         accounts[arm] = m.AccountCurve.model_validate(raw)
-    with pytest.raises(ValueError, match="population"):
+    with pytest.raises(ValueError, match=r"population|selection"):
         m.assemble_report(selection, accounts)
     for arm, curve in accounts.items():
         raw = curve.model_dump()
         raw["context"]["decision_population_sha256"] = selection["decision_population_sha256"]
+        raw["context"]["selection_sha256"] = selection["selection_sha256"]
         accounts[arm] = m.AccountCurve.model_validate(raw)
     with pytest.raises(ValueError, match="selected IDs"):
         m.assemble_report(selection, accounts)
@@ -196,6 +205,7 @@ def test_truncated_account_period_cannot_hide_later_drawdown() -> None:
     for arm, curve in accounts.items():
         raw = curve.model_dump()
         raw["context"]["decision_population_sha256"] = selection["decision_population_sha256"]
+        raw["context"]["selection_sha256"] = selection["selection_sha256"]
         accounts[arm] = m.AccountCurve.model_validate(raw)
     with pytest.raises(ValueError, match="period"):
         m.assemble_report(selection, accounts)
@@ -248,3 +258,76 @@ def test_equivalent_timezone_representations_have_identical_population_digest() 
     a = m.walk_forward([target], [], START, START.replace(month=4))
     b = m.walk_forward([other], [], START.astimezone(UTC), START.replace(month=4).astimezone(UTC))
     assert a["decision_population_sha256"] == b["decision_population_sha256"]
+
+
+def test_unknown_failure_reason_is_never_reportable(monkeypatch: pytest.MonkeyPatch) -> None:
+    target = decision(0, 1.0, evaluation=True)
+    monkeypatch.setattr(
+        f,
+        "fit_predict",
+        lambda *_: {
+            "reason": "unknown_future_failure",
+            "predictions": [
+                {
+                    "event_id": target.event_id,
+                    "accept": False,
+                    "abstained": True,
+                    "probability": None,
+                },
+            ],
+        },
+    )
+    selected = m.walk_forward([target], [], START, START.replace(month=4))
+    assert not selected["reportable"]
+
+
+@pytest.mark.parametrize("field", ["reportable", "selected_ids", "decision_population_sha256"])
+def test_tampered_selection_is_rejected(field: str) -> None:
+    target = decision(0, 1.0, evaluation=True)
+    selected = copy.deepcopy(m.walk_forward([target], [], START, START.replace(month=4)))
+    if field == "reportable":
+        selected[field] = False
+    elif field == "selected_ids":
+        selected[field]["rules"] = ["invented"]
+    else:
+        selected[field] = "0" * 64
+    with pytest.raises(ValueError, match="checksum"):
+        m.assemble_report(selected, curves(3))
+
+
+def test_training_evidence_changes_binding_but_not_current_label() -> None:
+    row = training(1)[0]
+    target = decision(0, 1.0, evaluation=True)
+    decisions = [row.decision, target]
+    a = m.walk_forward(decisions, [row], START, START.replace(month=4))
+    b = m.walk_forward(
+        decisions, [replace(row, profitable=not row.profitable)], START, START.replace(month=4)
+    )
+    assert a["decision_population_sha256"] == b["decision_population_sha256"]
+    assert a["selection_sha256"] != b["selection_sha256"]
+    current = f.Labelled(
+        target, target.decision_at + timedelta(days=7), target.decision_at + timedelta(days=8), True
+    )
+    c = m.walk_forward(decisions, [row, current], START, START.replace(month=4))
+    assert a["selection_sha256"] == c["selection_sha256"]
+
+
+def test_inconsistent_prediction_threshold_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    target = decision(0, 1.0, evaluation=True)
+    monkeypatch.setattr(
+        f,
+        "fit_predict",
+        lambda *_: {
+            "reason": None,
+            "predictions": [
+                {
+                    "event_id": target.event_id,
+                    "accept": True,
+                    "abstained": False,
+                    "probability": 0.3,
+                },
+            ],
+        },
+    )
+    with pytest.raises(ValueError, match="threshold"):
+        m.walk_forward([target], [], START, START.replace(month=4))

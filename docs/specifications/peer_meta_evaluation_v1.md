@@ -50,3 +50,11 @@ is a fraction of current equity; its risk compliance remains the native replay's
 responsibility. Standalone account diagnostics are explicitly unbound; only the
 assembly provides the matched-selection-and-period report. Dependency failures
 make that report unavailable rather than turning an environment defect into cash.
+
+Final pre-outcome integrity checks also bind the whole selection audit and each
+fold's actually used training evidence. Unknown failure reasons are not reportable;
+prediction flags/probabilities must agree with the fixed threshold and abstention.
+Common feature failures are counted once before every model arm. Runtime dependency
+checks occur before sample minima and record numpy/pandas/scipy/sklearn versions.
+These fingerprints detect inconsistent or altered records; they do not authenticate
+the producer. Genuine source manifests and reviewed executable labels remain required.

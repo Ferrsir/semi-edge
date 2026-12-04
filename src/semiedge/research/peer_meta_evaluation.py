@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, Self
 from zoneinfo import ZoneInfo
@@ -25,6 +26,7 @@ def walk_forward(
     labels: Sequence[filter_model.Labelled],
     start: datetime,
     end: datetime,
+    feature_exclusions: Sequence[filter_model.FeatureExclusion] = (),
 ) -> dict[str, Any]:
     """Retain every evaluation decision; pass only earlier-quarter labels into each fit."""
     filter_model._boundaries(start)
@@ -40,6 +42,9 @@ def walk_forward(
     if any(ids.get(key) != row.decision for key, row in labelled.items()):
         raise ValueError("label and decision feature/clock evidence mismatch")
     ordered = sorted(decisions, key=lambda r: (r.decision_at, r.event_id))
+    rejected_ids = [r.event_id for r in feature_exclusions]
+    if len(set(rejected_ids)) != len(rejected_ids) or set(rejected_ids) & set(ids):
+        raise ValueError("common feature-exclusion population overlaps eligible decisions")
     folds, audit = [], []
     quarter = start
     selected: dict[str, list[str]] = {k: [] for k in ("unfiltered", "rules", "sector", "logistic")}
@@ -49,7 +54,18 @@ def walk_forward(
         history = [row for row in labels if row.decision.decision_at < quarter]
         # No current-quarter outcome/label is passed into this function.
         fit = filter_model.fit_predict(history, test, quarter)
+        _validate_predictions(fit, test)
         predictions = {r["event_id"]: r for r in fit["predictions"]}
+        used = set(fit.get("training_ids", ()))
+        if not used <= {row.decision.event_id for row in history}:
+            raise ValueError("fitter reports unknown training identities")
+        fit["training_evidence_sha256"] = _digest(
+            [
+                asdict(row)
+                for row in sorted(history, key=lambda r: r.decision.event_id)
+                if row.decision.event_id in used
+            ]
+        )
         folds.append({"start": quarter.isoformat(), "end": next_quarter.isoformat(), **fit})
         for row in test:
             prediction = predictions[row.event_id]
@@ -94,27 +110,31 @@ def walk_forward(
             allow_nan=False,
         ).encode()
     ).hexdigest()
-    return {
+    result = {
         "start": start.astimezone(UTC).isoformat(),
         "end": end.astimezone(UTC).isoformat(),
-        "reportable": not any(
-            fold["reason"]
-            in (
-                "research_dependency_unavailable",
-                "research_dependency_version_mismatch",
-                "nonfinite_model_output",
-            )
-            for fold in folds
-        ),
+        "reportable": _reportable(folds),
         "decision_population_sha256": digest,
+        "common_feature_exclusions": [
+            {
+                "event_id": r.event_id,
+                "reason": r.reason,
+                "decision_at": r.decision_at.astimezone(UTC).isoformat(),
+            }
+            for r in feature_exclusions
+            if start <= r.decision_at < end
+        ],
         "selected_ids": selected,
         "folds": folds,
         "decisions": audit,
         "note": "entry selections only; executable account replay still required",
     }
+    result["selection_sha256"] = _digest(result)
+    return result
 
 
 class ComparisonContext(EvidenceModel):
+    selection_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     decision_population_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     source_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     specification_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -201,6 +221,10 @@ def compare_accounts(curves: Mapping[str, AccountCurve]) -> dict[str, Any]:
     """Compare supplied, already-net replay equity; never construct a replay from event returns."""
     if set(curves) != ARMS:
         raise ValueError("all seven comparator arms are required")
+    curves = {
+        name: AccountCurve.model_validate_json(curve.model_dump_json())
+        for name, curve in curves.items()
+    }
     context = curves["rules"].context
     if any(curve.context != context for curve in curves.values()):
         raise ValueError("account arms have mismatched period, risk, data or cost context")
@@ -244,15 +268,84 @@ def compare_accounts(curves: Mapping[str, AccountCurve]) -> dict[str, Any]:
     }
 
 
+def _digest(value: object) -> str:
+    def clock(item: object) -> str:
+        if isinstance(item, datetime):
+            return item.astimezone(UTC).isoformat()
+        raise TypeError("unsupported evidence value")
+
+    return hashlib.sha256(
+        json.dumps(
+            value, sort_keys=True, separators=(",", ":"), allow_nan=False, default=clock
+        ).encode()
+    ).hexdigest()
+
+
+def _reportable(folds: Sequence[Mapping[str, Any]]) -> bool:
+    return bool(folds) and all(
+        fold.get("reason") in (None, "insufficient_training_evidence", "fit_not_converged")
+        and not fold.get("environment_failure", False)
+        for fold in folds
+    )
+
+
+def _validate_predictions(fit: Mapping[str, Any], test: Sequence[filter_model.Decision]) -> None:
+    predictions = fit["predictions"]
+    ids = [p["event_id"] for p in predictions]
+    if len(ids) != len(set(ids)) or set(ids) != {r.event_id for r in test}:
+        raise ValueError("fitter prediction population does not match evaluation")
+    for row in predictions:
+        p, accept, abstained = row["probability"], row["accept"], row["abstained"]
+        if type(accept) is not bool or type(abstained) is not bool:
+            raise ValueError("prediction gates must be Boolean")
+        if abstained != (fit.get("reason") is not None):
+            raise ValueError("prediction abstention contradicts fold status")
+        if abstained:
+            if accept or p is not None:
+                raise ValueError("abstention cannot accept or carry a probability")
+        elif (
+            type(p) is not float
+            or not math.isfinite(p)
+            or not 0 <= p <= 1
+            or accept != (p >= filter_model.THRESHOLD)
+        ):
+            raise ValueError("prediction violates fixed threshold/probability contract")
+
+
+def _validate_selection(selection: Mapping[str, Any]) -> None:
+    raw = dict(selection)
+    digest = raw.pop("selection_sha256")
+    if digest != _digest(raw):
+        raise ValueError("selection evidence checksum mismatch")
+    if selection["reportable"] != _reportable(selection["folds"]):
+        raise ValueError("selection reportability contradicts fold audit")
+    expected: dict[str, list[str]] = {k: [] for k in ("unfiltered", "rules", "sector", "logistic")}
+    seen = set()
+    for row in selection["decisions"]:
+        if row["event_id"] in seen or set(row["gates"]) != set(expected):
+            raise ValueError("invalid decision audit identity or arms")
+        seen.add(row["event_id"])
+        for arm, accepted in row["gates"].items():
+            if type(accepted) is not bool:
+                raise ValueError("non-Boolean decision audit gate")
+            if accepted:
+                expected[arm].append(row["event_id"])
+    if expected != selection["selected_ids"]:
+        raise ValueError("selected IDs contradict decision audit gates")
+
+
 def assemble_report(
     selection: Mapping[str, Any], curves: Mapping[str, AccountCurve]
 ) -> dict[str, Any]:
     """Bind supplied native replays to the exact shared feature population and entry IDs."""
+    _validate_selection(selection)
     if not selection.get("reportable", False):
         raise ValueError("model environment failure cannot produce a reportable comparison")
     if set(curves) != ARMS:
         raise ValueError("all seven comparator arms are required")
     expected_digest = selection["decision_population_sha256"]
+    if any(c.context.selection_sha256 != selection["selection_sha256"] for c in curves.values()):
+        raise ValueError("replay does not bind the model selection and training evidence")
     if any(c.context.decision_population_sha256 != expected_digest for c in curves.values()):
         raise ValueError("replay does not cover the selected decision population")
     start = datetime.fromisoformat(selection["start"])

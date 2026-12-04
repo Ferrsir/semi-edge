@@ -133,6 +133,57 @@ class Labelled:
             raise ValueError("training label must be an observed Boolean")
 
 
+@dataclass(frozen=True)
+class FeatureExclusion:
+    event_id: str
+    decision_at: datetime
+    reason: str
+
+    def __post_init__(self) -> None:
+        _aware((self.decision_at,))
+        if not self.event_id or self.reason not in (
+            "evidence_ineligible",
+            "missing_or_invalid_feature",
+        ):
+            raise ValueError("explicit common feature-exclusion identity/reason required")
+
+
+def feature_population(
+    observations: Sequence[Observation],
+    bars: Mapping[str, h6.Bars],
+    sessions: list[date],
+) -> dict[str, Any]:
+    """Count feature failures once for a caller's already-deduplicated common input population."""
+    vectors = {}
+    excluded = []
+    seen = set()
+    for observation in observations:
+        assessment = assess(observation)
+        if assessment.event_id in seen:
+            raise ValueError("duplicate feature-population identity")
+        seen.add(assessment.event_id)
+        if not assessment.eligible:
+            excluded.append(
+                FeatureExclusion(
+                    assessment.event_id, observation.decision_at, "evidence_ineligible"
+                )
+            )
+            continue
+        try:
+            vectors[assessment.event_id] = features(observation, bars, sessions)
+        except ValueError:
+            excluded.append(
+                FeatureExclusion(
+                    assessment.event_id, observation.decision_at, "missing_or_invalid_feature"
+                )
+            )
+    return {
+        "vectors": vectors,
+        "exclusions": tuple(excluded),
+        "counts": dict(Counter(r.reason for r in excluded)),
+    }
+
+
 def _matrix(rows: Sequence[Decision]) -> pd.DataFrame:
     return pd.DataFrame(
         [{**dict(zip(FEATURES, r.values, strict=True)), "strategy": r.strategy} for r in rows],
@@ -166,6 +217,7 @@ def fit_predict(
 ) -> dict[str, Any]:
     """Fit only eligible trailing labels. Insufficient data/dependency/convergence abstains."""
     train_start, cutoff, end = _boundaries(evaluation_start)
+    environment_reason, versions = _environment()
     if any(not evaluation_start <= r.decision_at < end for r in candidates):
         raise ValueError("candidate outside its evaluation quarter")
     ids = [r.decision.event_id for r in labels] + [r.event_id for r in candidates]
@@ -190,16 +242,25 @@ def fit_predict(
         "excluded_training_by_reason": dict(reasons),
         "training_ids": [r.decision.event_id for r in train],
         "reason": None,
+        "runtime_versions": versions,
+        "environment_failure": environment_reason is not None,
         "predictions": [],
     }
     enough = len(train) >= 1000 and min(classes.get(False, 0), classes.get(True, 0)) >= 100
     enough = enough and all(
         strategies.get(s, 0) >= 100 for s in ({r.strategy for r in candidates} | set(strategies))
     )
-    if not enough:
+    if environment_reason is not None:
+        result["reason"] = environment_reason
+    elif not enough:
         result["reason"] = "insufficient_training_evidence"
     else:
         result["reason"], probabilities = _fit(train, candidates)
+        result["environment_failure"] = result["reason"] in (
+            "research_dependency_unavailable",
+            "research_dependency_version_mismatch",
+            "nonfinite_model_output",
+        )
         if result["reason"] is None:
             result["predictions"] = [
                 {
@@ -216,6 +277,19 @@ def fit_predict(
         for r in candidates
     ]
     return result
+
+
+def _environment() -> tuple[str | None, dict[str, str]]:
+    versions = {"numpy": np.__version__, "pandas": pd.__version__}
+    try:
+        import scipy  # type: ignore[import-untyped]  # noqa: PLC0415
+        import sklearn  # noqa: PLC0415
+    except ImportError:
+        return "research_dependency_unavailable", versions
+    versions.update(scipy=scipy.__version__, sklearn=sklearn.__version__)
+    return (
+        None if sklearn.__version__ == SKLEARN_VERSION else "research_dependency_version_mismatch"
+    ), versions
 
 
 def _training_exclusion(
