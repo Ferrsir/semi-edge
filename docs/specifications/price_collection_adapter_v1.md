@@ -16,7 +16,9 @@ propose again at the close of their exit session, matching existing implementati
 dip waits through that exit session. Missing held data makes the shadow state unknown
 and blocks later candidate admission for that member/symbol rather than pretending
 it is flat. Right-censored holds stay open through the end. Unfilled orders release
-the shadow on their attempted entry session; dip may signal again only thereafter.
+the shadow at that attempted open; a new close signal is permitted that session.
+This distinguishes a refused entry from an actual dip exit, whose post-exit clock
+still waits until the following session.
 
 At each admitted clock, independently compute the seven parent numeric features:
 SPY simple20-session return, SPY close/SMA200-1, sample standard deviation(ddof1)
@@ -90,3 +92,26 @@ Before real coverage: synthetic native exit/fee/cap/censoring/prefix tests and a
 required static/tests must pass, then an independent exact-code/input review must
 PASS. No combined return, model fit, confirmation, broker or paper/SIM activation
 is authorized by a coverage report. Its only result is data/training feasibility.
+
+### Pre-count source-map amendment, 2026-12-05 UTC
+
+The first metadata-only manifest attempt stopped on missing IWM in the main raw
+split cache. No manifest, signal count, label or return was produced. All three
+SPY/QQQ/IWM files exist together in the already approved isolated2026-12-03 core
+snapshot. To use the owner's existing dataset, explicitly declare two roots:
+equity_cache for U80 and SMH, and etf_snapshot for SPY/QQQ/IWM. Every ETF symbol
+uses its single snapshot file for the entire frozen interval in every member,
+feature and benchmark. No mixing old/new rows within a symbol, implicit fallback,
+new download, period extension or favourable-source selection is permitted.
+Both roots are mandatory CLI inputs; their exact file hashes/provenance and fixed
+mapping are independently reviewed before any count. The original common sample
+still ends2026-11-13. This explicit source assignment supersedes the earlier
+main-cache-only restriction for ETFs in #255; all other rules remain unchanged.
+Its rationale is source completeness identified without outcomes, not performance.
+
+Review provenance is workflow evidence, not cryptographic reviewer authentication.
+The runner additionally requires the actual local CLI review artifact, matches its
+hash to the committed record, and requires one successful result explicitly naming
+the exact manifest digest and approving coverage. A generic code PASS with no
+input digest cannot open the reader. The raw artifact remains local; its authentic
+text is posted to the linked PR comment. Never synthesize an approval artifact.
