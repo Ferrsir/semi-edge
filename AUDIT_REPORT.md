@@ -1060,3 +1060,29 @@ defines 10 bps net classes, separate 20 bps stress, zero fees, censored/unlabell
 last-session entries and min(next quarter, final boundary), with missing source
 and warm-up/availability coverage diagnostics. No new real count or outcome exists.
 
+## Price-only adapter review (#275), 2026-12-05 UTC
+
+- F-1147 (P2, corrected): source rebuilding checked candidate identities but then
+  used caller-mutated derived panels for labels. build_tape now simulates only
+  freshly rebuilt source panels; a synthetic lowered-stop-panel probe leaves
+  every generated label unchanged.
+- F-1148 (P2, corrected): per-candidate source/cost identities were absent despite
+  a report-level manifest. Every row now binds symbol bytes, the complete source
+  bundle, base cost artifact and separately versioned 20 bps/side stress costs.
+- F-1149 (P3, corrected): an eventual missing held bar marked earlier overlaps as
+  unknown_shadow before that gap was observed. Suppression now keeps overlap until
+  the actual observation clock, with gapped-source tests. Missing entry execution
+  is unknown, not a proven unfilled order; it conservatively blocks that shadow.
+- F-1150 (P2, corrected before coverage): initial synthetic held-path tests blanked
+  the entry bar and native exit/censoring cases were incomplete. Tests now reach
+  valid fills then missing held bars for all members, dip bounce/time/gap/cancel,
+  T1 trail/120-session exit, core recovery/target-gap/next-session trail and open
+  end censoring. validate_bar_frame permits NaN rows structurally; gap features
+  and unknown-shadow behavior are exercised explicitly.
+
+No actual source trigger/label count or model fit preceded these corrections.
+Metadata-only main-cache inspection stopped on missing IWM. The committed,
+pre-count source-map amendment declares the already approved complete ETF snapshot
+for SPY/QQQ/IWM for the whole frozen interval, without row splicing or new fetches.
+Actual CLI review artifacts plus exact manifest fingerprints are required for the
+coverage gate; this is consistency/workflow evidence, not cryptographic identity.
