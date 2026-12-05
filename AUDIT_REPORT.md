@@ -1060,3 +1060,50 @@ defines 10 bps net classes, separate 20 bps stress, zero fees, censored/unlabell
 last-session entries and min(next quarter, final boundary), with missing source
 and warm-up/availability coverage diagnostics. No new real count or outcome exists.
 
+## Price-only adapter review (#275), 2026-12-05 UTC
+
+- F-1147 (P2, corrected): source rebuilding checked candidate identities but then
+  used caller-mutated derived panels for labels. build_tape now simulates only
+  freshly rebuilt source panels; a synthetic lowered-stop-panel probe leaves
+  every generated label unchanged.
+- F-1148 (P2, corrected): per-candidate source/cost identities were absent despite
+  a report-level manifest. Every row now binds symbol bytes, the complete source
+  bundle, base cost artifact and separately versioned 20 bps/side stress costs.
+- F-1149 (P3, corrected): an eventual missing held bar marked earlier overlaps as
+  unknown_shadow before that gap was observed. Suppression now keeps overlap until
+  the actual observation clock, with gapped-source tests. Missing entry execution
+  is unknown, not a proven unfilled order; it conservatively blocks that shadow.
+- F-1150 (P2, corrected before coverage): initial synthetic held-path tests blanked
+  the entry bar and native exit/censoring cases were incomplete. Tests now reach
+  valid fills then missing held bars for all members, dip bounce/time/gap/cancel,
+  T1 trail/120-session exit, core recovery/target-gap/next-session trail and open
+  end censoring. validate_bar_frame permits NaN rows structurally; gap features
+  and unknown-shadow behavior are exercised explicitly.
+
+No actual source trigger/label count or model fit preceded these corrections.
+Metadata-only main-cache inspection stopped on missing IWM. The committed,
+pre-count source-map amendment declares the already approved complete ETF snapshot
+for SPY/QQQ/IWM for the whole frozen interval, without row splicing or new fetches.
+Actual CLI review artifacts plus exact manifest fingerprints are required for the
+coverage gate; this is consistency/workflow evidence, not cryptographic identity.
+
+### Price-only coverage review follow-ups (before fitting)
+
+Final local Claude Pro source/code review of c016babe permits coverage only.
+F-1151 (P3, OPEN): pin PyYAML and duckdb alongside the current exact runtime set.
+F-1152 (P3, OPEN): independently rederive gross and adverse slippage from raw/fill
+prices and quantity, beyond the current net/component algebra checks. Generated
+labels are source-rebuilt, so this does not block coverage, but blocks fitted use.
+F-1153 (P3, OPEN): add equity-cache routing and post-END ETF-slicing regressions.
+These remain under #275/#257 before any real fitted model or account comparison.
+The genuine exact manifest/code PASS artifact is hash-bound in committed review
+bookkeeping; it is not a fabricated approval or a cryptographic identity claim.
+
+F-1154 (P3, OPEN before fitted use): final evidence review requests count-only
+per-symbol missing-session/warm-up diagnostics, beyond existing source-date
+metadata and disposition totals. Native completed totals are disclosed upper
+bounds, never usable-label counts. All32 folds abstain; no fitter is enabled.
+The optional explicit reviewed/run commit fields in a future review-record schema
+are an audit-trace improvement; current engine/manifest/artifact content binding
+is accepted for coverage. The review's D1 empty-diff proof request is closed by
+literal base/run/final SHA, pathspec, zero diff and exit-code evidence on PR277.
