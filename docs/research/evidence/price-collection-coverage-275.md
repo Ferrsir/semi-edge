@@ -33,9 +33,9 @@ in this input run. Zero in a fold's pool means every member failed its individua
 ## Historical training counts
 
 Three-year trailing windows; available labels only, strictly before embargo cutoff.
-Each included member needs at least100 usable labels; included pool needs at
-least1,000, with at least100 positive and100 negative labels. The final evaluation
-period ends exclusively at2026-11-14 New York midnight. All32 folds fail the
+Each included member needs at least 100 usable labels; included pool needs at
+least 1,000, with at least 100 positive and100 negative labels. The final evaluation
+period ends exclusively at 2026-11-14 New York midnight. All 32 folds fail the
 pooled minimum. No fitted predictions or evaluation performance are reported.
 
 | Evaluation quarter | Core labels | Dip labels | Trend labels | Included pool |
@@ -105,9 +105,9 @@ ignored. The public report contains only counts, limitations and integrity evide
 
 Stop before fitting under this protocol. The generic collection fitter, planted
 and shuffled controls, common-account replay and full reviewed native-label
-provenance are unimplemented gates. F1151..F1153 in AUDIT_REPORT remain prerequisites
+provenance are unimplemented gates. F1151..F1154 in AUDIT_REPORT remain prerequisites
 before any fitted use: additional runtime dependency pins, independent cost-component
-rederivation, and equity-root/post-END routing regressions. Completing infrastructure
+rederivation, equity-root/post-END routing regressions, and per-symbol missing-session/warm-up diagnostics. Completing infrastructure
 alone cannot cure the observed sample shortfall. Do not lower minima, expand members
 or alter strategies in response to this result; any future research design requires
 a new pre-outcome specification and a separately justified dataset.

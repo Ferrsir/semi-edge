@@ -1098,3 +1098,12 @@ F-1153 (P3, OPEN): add equity-cache routing and post-END ETF-slicing regressions
 These remain under #275/#257 before any real fitted model or account comparison.
 The genuine exact manifest/code PASS artifact is hash-bound in committed review
 bookkeeping; it is not a fabricated approval or a cryptographic identity claim.
+
+F-1154 (P3, OPEN before fitted use): final evidence review requests count-only
+per-symbol missing-session/warm-up diagnostics, beyond existing source-date
+metadata and disposition totals. Native completed totals are disclosed upper
+bounds, never usable-label counts. All32 folds abstain; no fitter is enabled.
+The optional explicit reviewed/run commit fields in a future review-record schema
+are an audit-trace improvement; current engine/manifest/artifact content binding
+is accepted for coverage. The review's D1 empty-diff proof request is closed by
+literal base/run/final SHA, pathspec, zero diff and exit-code evidence on PR277.
