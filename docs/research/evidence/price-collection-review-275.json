@@ -1,0 +1,9 @@
+{
+  "engine_sha256": "06dadb3bb72d5551cbec017453da9114d99cc4e4ad9b0623fe15694d2b5267f5",
+  "manifest_sha256": "4eb745a74e8b7694f4ff0fefe98d44827714c57c1abfedd90cccc9febe6fb5d4",
+  "review_artifact_sha256": "3d604c825aa2dfee9bc6896c8f4e37bcca91f016ca02ee33012ad56f18bb5982",
+  "review_comment_url": "https://github.com/Ferrsir/semi-edge/pull/277#issuecomment-7428212981",
+  "schema": "price_collection_review_v1",
+  "scope": "coverage_only",
+  "verdict": "PASS"
+}

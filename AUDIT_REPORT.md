@@ -1086,3 +1086,15 @@ pre-count source-map amendment declares the already approved complete ETF snapsh
 for SPY/QQQ/IWM for the whole frozen interval, without row splicing or new fetches.
 Actual CLI review artifacts plus exact manifest fingerprints are required for the
 coverage gate; this is consistency/workflow evidence, not cryptographic identity.
+
+### Price-only coverage review follow-ups (before fitting)
+
+Final local Claude Pro source/code review of c016babe permits coverage only.
+F-1151 (P3, OPEN): pin PyYAML and duckdb alongside the current exact runtime set.
+F-1152 (P3, OPEN): independently rederive gross and adverse slippage from raw/fill
+prices and quantity, beyond the current net/component algebra checks. Generated
+labels are source-rebuilt, so this does not block coverage, but blocks fitted use.
+F-1153 (P3, OPEN): add equity-cache routing and post-END ETF-slicing regressions.
+These remain under #275/#257 before any real fitted model or account comparison.
+The genuine exact manifest/code PASS artifact is hash-bound in committed review
+bookkeeping; it is not a fabricated approval or a cryptographic identity claim.
