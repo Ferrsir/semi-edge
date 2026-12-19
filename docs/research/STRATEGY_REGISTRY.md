@@ -4,11 +4,14 @@ Every strategy SEMI-EDGE has specified, in the order it was specified. Entries a
 A strategy that fails keeps its entry, its spec and its results document.
 
 Statuses: `PROPOSED`, `IN DEVELOPMENT`, `FAILED`, `RESEARCH LEAD`, `HISTORICALLY VALIDATED`,
-`FORWARD TESTING`, `PAPER CANDIDATE`, `RETIRED`. No strategy may be marked validated on in-sample
+`FORWARD TESTING`, `PAPER CANDIDATE`, `RETIRED`, `SUPERSEDED`. No strategy may be marked validated on in-sample
 results alone.
 
-**Current state (2026-11-28): no strategy clears all of its required tests, and none is approved
-for SIM or paper trading.** dip_v1 passed its own holdout and then failed its replication.
+**Current state (2026-12-18): no strategy clears all of its required tests, and none is approved
+for SIM or paper trading.** `dip_v1` passed its own holdout and then failed its replication.
+Following the 2026-12-18 audit, all intraday OHLCV, ML meta-labeling, consensus peer-earnings, and
+price-only collection tracks are archived under **EPIC 13** (Milestone #13). The active pre-registered
+research proposals are `factor_etf_v1` (primary `$5k` baseline) and `factor_ranker_v2` (R&D challenger), both quarterly and PROPOSED in PR #288 / #280 with no returns computed; `factor_ranker_v1` is SUPERSEDED (pre-returns, never run).
 
 Conventions for every entry below:
 
@@ -41,6 +44,19 @@ Conventions for every entry below:
 | skill_follow_v1 | same day to 3 days | claude | FAILED | 0 of 38 candidate-universe pairs qualify |
 | swing_v1 (R3) | multi-day | claude | FAILED | Failed on 60 unseen non-tech stocks and on 60 unseen growth stocks |
 | trend_v1 (T1, T2) | multi-week | claude | FAILED | Both fail on 60 unseen non-tech stocks |
+| xtrend_v1 | monthly ETFs | claude | FAILED | G2/G3/G4 fail vs 60/40 and SPY (Sharpe 0.585 vs 0.769) |
+| H1 (lead-lag) | 1-min pairs | claude | FAILED | 0/399 Romano-Wolf rejections in Stage B v2 |
+| H5 (ML filter) | 5-min, 60m hold | claude | FAILED | Dev AUC 0.507–0.521; best -0.332R |
+| H6 (ML filter) | multi-day | claude | FAILED | 436 < 1,000 fold-1 events; 0 models trained |
+| H6b (ML rank) | multi-day | claude | FAILED | Dev AUC 0.482–0.523; top-3 negative all holds |
+| H4b (ML dip) | 5-min to d+1 | claude | FAILED | Dev AUC 0.505; best -0.112R (32% unscorable) |
+| core_exposure_v1 | daily ETFs | codex | BASELINE | Descriptive only: +18.01% (1.53% CAGR), halted 2018-10-18 vs 75% SPY +193.74% |
+| pead_v1 | 20 sessions | claude | BLOCKED / EXPIRED | Acquisition window closed 2026-12-06 at 50/60 (#221/#237) |
+| peer_earnings_v1 | 5 sessions | codex | BLOCKED / ARCHIVED | No PIT archive (#262); max 336 < 1,000 floor (#260) |
+| price_collection | quarterly meta | codex | ABSTAINED / ARCHIVED | 0/32 folds eligible (max 216 < 1,000; 972 total over 10.8 yrs, #277) |
+| factor_ranker_v1 | monthly US-GAAP | gemini / aurora | SUPERSEDED (pre-returns) | Never run; replaced by factor_etf_v1 / factor_ranker_v2 in PR #288 |
+| factor_etf_v1 | quarterly ETFs | gemini / aurora | PROPOSED (PR #288) | Pre-returns; QUAL/VLUE/MTUM equal weight (S) or with SMA-200 SHY brake (T) |
+| factor_ranker_v2 | quarterly US-GAAP | gemini / aurora | PROPOSED (PR #288) | Pre-returns; CbOP + EBIT/EV + MOM_12_7, sector-neutral, Top-30/hold-60 |
 
 ## Entries
 
@@ -217,14 +233,64 @@ Conventions for every entry below:
   positive market-adjusted announcement-day return; hold 20 sessions; one test on 2023-01-03 to
   2026-11-27 (owner: judge strategies on today's market), no development block, rule from the
   literature. Earnings history from Alpha Vantage `EARNINGS`, fetched after the spec merges.
-- Status: **PROPOSED**.
+- Status: **BLOCKED / EXPIRED** (2026-12-06). Frozen acquisition window (2026-11-30..2026-12-06)
+  stopped at 50/60 accepted responses after the Dec 4 `MCK` `vendor_message` refusal
+  (`docs/research/evidence/pead-acquisition-2026-12-04.md`); issues #221/#237/#258 archived.
+  No Dec 5 or Dec 6 attempt is recorded in the repo evidence (the last evidence file is Dec 4) or in
+  the #237 comments; the window lapsed at 50/60 and #237 was closed as expired on 2026-12-19.
+  `SUE` is not carried into the successors: `factor_ranker_v2` dropped it.
 
 ### core_exposure_v1: market-exposure baseline for the SIM bot (SPY, QQQ, IWM)
 
 - Spec `docs/specifications/core_exposure_v1.md` (#213). Long each ETF while its close is above
   its 200-day average, 3-ATR trailing stop, `5k` profile. A baseline for building the bot, not a
   claimed edge; its historical replay is descriptive and has no pass gate.
-- Status: **PROPOSED**.
+- Replay (`docs/results/core_exposure_v1.md`, #239, 2016-01-04..2026-12-02, `9852c62`, report SHA-256
+  `25994eda...`): ending equity `$5,900.33` (`+18.01%`, `1.53% CAGR`, max DD `-5.69%`, 57 trades,
+  avg gross `11.29%`) vs. buy 75% SPY `$14,687.05` (`+193.74%`, `10.40% CAGR`). Hit 11 daily-loss
+  halts and latched the 5% drawdown halt on **2018-10-18** (no entries for 8 years). Note: P1
+  intrabar lookahead in `core_exposure.py:90-147` is tracked in #281.
+- Status: **BASELINE (descriptive, no alpha gate)**.
+
+### peer_earnings_v1: U16 peer earnings read-through
+
+- Spec `docs/specifications/peer_earnings_v1.md` (#248/#250/#262/#264/#266/#268/#271). 28 directed
+  U16 pairs, 5-session hold. Infrastructure merged, zero historical returns computed.
+- Status: **BLOCKED / ARCHIVED** (2026-12-18, #260/#262 closed). No affordable point-in-time
+  pre-announcement consensus archive exists, and theoretical max `28×4×3 = 336` rows falls below
+  the frozen 1,000-row fitter floor (`docs/research/evidence/peer-snapshot-audit-2026-12-04.md`).
+
+### price_collection: pooled logistic meta-filter (core + dip + trend)
+
+- Protocol `docs/specifications/price_collection_prerequisites_v1.md` (#255/#274/#275/#277).
+  `8,253` raw triggers yielded `972` completed native outcomes over 10.8 years (`294` core + `424`
+  dip + `254` trend). `0/32` quarterly rolling folds cleared the frozen 1,000-row training floor
+  (max included pool `216`; `docs/research/evidence/price-collection-coverage-275.md`).
+- Status: **ABSTAINED / ARCHIVED** (2026-12-18, #257 closed; no model fitted).
+
+### factor_ranker_v1: equal-weight US-GAAP fundamental + momentum linear ranker
+
+- Spec `docs/specifications/factor_ranker_v1.md` (PR #288 / #280), retained verbatim as an audit
+  trail. Monthly; Arm A (`GP/A`, `MOM_12_1`, split-adjusted `SUE`) and Arm B (semi sub-sleeve).
+- Status: **SUPERSEDED (pre-returns, never run)** on 2026-12-19, before any return statistic, by
+  `factor_etf_v1` and `factor_ranker_v2`.
+
+### factor_etf_v1: low-cost multi-factor ETF baseline (primary `$5k`)
+
+- Spec `docs/specifications/factor_etf_v1.md` (PR #288 / #280). Quarterly decide-at-close,
+  fill-next-open. Variant S: `1/3` each QUAL, VLUE, MTUM; Variant T: the same with each sleeve routed
+  to SHY when below its 200-day average. Comparators SPY, 60/40 SPY/IEF, SHY; two variants only.
+- Status: **PROPOSED (PR #288 open, pre-returns; skeleton #291, no result)**. Paper deployment is
+  blocked on an owner risk-profile decision (#286): the needed profile exceeds `limits.py` ceilings.
+
+### factor_ranker_v2: sector-neutral US-GAAP single-stock R&D challenger
+
+- Spec `docs/specifications/factor_ranker_v2.md` (PR #288 / #280). Quarterly; equal-weight `CbOP`,
+  `EBIT/EV`, `MOM_12_7` z-scores (MAD-winsorized, within SIC group), Top-30 with a hold-to-60 buffer.
+  Must beat `factor_etf_v1` net of costs; survivorship-biased free data makes it a falsification
+  screen only.
+- Status: **PROPOSED (PR #288 open, pre-returns; skeleton #291, no result)**. Anything other than a
+  Screening PASS means archive and no Sharadar purchase.
 
 The lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`) adds H1 to H4.
 
