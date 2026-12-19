@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from semiedge.backtest.core_exposure import BaselineReplay, Entry, entry_cap
+from semiedge.backtest.core_exposure import FILL_CLOCKS, BaselineReplay, Entry, entry_cap
 from semiedge.config.models import CostSettings, RiskLimits
 from semiedge.data.calendar import TradingCalendar
 from semiedge.research import h6, peer_earnings_engine, peer_filter
@@ -136,13 +136,8 @@ class _NativeAccount(BaselineReplay):
             sign = 1 if detail["side"] == "buy" else -1
             raw = event["price"] / (1 + sign * self.costs.slippage_bps / 10_000)
             event["slippage_cost"] = event["qty"] * abs(event["price"] - raw)
-            event["clock"] = (
-                "open"
-                if sign == 1 or reason.endswith("_gap") or reason == "entry_through_level"
-                else "close"
-                if reason == "time_exit"
-                else "intrabar"
-            )
+            if event.get("clock") not in FILL_CLOCKS:  # set by BaselineReplay.sell/open_session
+                raise ValueError(f"native fill without a causal clock: {symbol} {reason}")
 
     def step(
         self,
@@ -164,7 +159,7 @@ class _NativeAccount(BaselineReplay):
         for symbol in tuple(self.positions):
             opportunity = self.opportunities[self.active_ids[symbol]]
             if day >= assess(opportunity.observation).exit_session:
-                self.sell(symbol, day, float(rows[symbol]["close"]), "time_exit")
+                self.sell(symbol, day, float(rows[symbol]["close"]), "time_exit", clock="close")
         self.current_atr = atr
         self.close_session(day, rows, decide=True)
 

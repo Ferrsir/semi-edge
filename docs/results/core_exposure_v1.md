@@ -4,6 +4,23 @@
 review. This baseline has no alpha/pass gate.** No parameter, risk limit, window or reset rule
 was changed after the result. The merged specification predates the run.
 
+> **Superseded engine (#281, 2026-12-19).** The figures below were produced by the engine at
+> `9852c62`, before the #281 fix (F-1190/F-1191 in `AUDIT_REPORT.md`). That engine let a held
+> position's later intrabar stop or target pay for, or make room for, an entry at the same
+> session's open. The correction changes only causal ordering and fill-clock labels, not any
+> rule, parameter, window or risk limit. The numbers below are kept as the original record and
+> are **not** a result of the current engine. They have not been rerun: the input snapshot is
+> local to the owner's machine and no market data was read for the fix. **Owner action:** rerun
+> from a clean, up-to-date `main` with the same identified snapshot (check its three SHA-256
+> hashes below first), with a new output filename because the runner refuses to overwrite:
+>
+> ```powershell
+> .venv/Scripts/python.exe -m semiedge.research.run_core_exposure --data-dir C:/Users/ferri/projects/semi-edge/data/core-exposure/2026-12-03 --start 2016-01-04 --end 2026-12-02 --output C:/Users/ferri/projects/semi-edge/data/reports/core-exposure/2026-12-19-baseline-post-281.json
+> ```
+>
+> Record the new engine commit, report SHA-256 and the metrics table alongside, not over, the
+> original figures. Until then, cite this result only as pre-#281.
+
 ## Reproduce
 
 From the isolated `feature/233-core-replay` worktree, with its locked environment and the
