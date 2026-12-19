@@ -1107,3 +1107,31 @@ The optional explicit reviewed/run commit fields in a future review-record schem
 are an audit-trace improvement; current engine/manifest/artifact content binding
 is accepted for coverage. The review's D1 empty-diff proof request is closed by
 literal base/run/final SHA, pathspec, zero diff and exit-code evidence on PR277.
+
+## Paper rebalancer author notes (#287), 2026-12-19 UTC
+
+Recorded by the author (Claude) for the cross-provider reviewer; none is a defect in merged code.
+They are open follow-ups that block paper activation of `factor_etf_v1`, not this PR's merge.
+
+- F-1205 (P2, OPEN, owner decision #286): the `factor_etf_v1` weights (1/3 per sleeve, 100 %
+  gross) exceed `src/semiedge/safety/limits.py` (25 % per position, 75 % gross).
+  `assert_within_approved_ceilings` makes the executor refuse them before any broker call. Paper
+  activation needs owner-approved ceilings for a factor profile (profile-scoped or raised) plus
+  `config/risk_factor.yaml`. The planner can still be dry-run with the test fixture.
+- F-1206 (P2, OPEN, follow-up with T9/#21): there is no concrete Alpaca fractional gateway yet.
+  Spec §0.5 lets only `src/semiedge/broker/gateway.py` reference SDK order methods, under the
+  single-file allowlist that T9 adds. That PR must amend
+  `tests/safety/test_broker_readonly.py::test_no_module_in_semiedge_references_an_order_method`
+  deliberately. The contract it must satisfy is in the `semiedge.broker.fractional` docstring.
+- F-1207 (P3, OPEN, owner decision): reference-quote source. On the free tier, SIP is only
+  available more than 15 minutes old, and the fixture's `max_quote_age_seconds: 900` refuses
+  quotes that old. Either use IEX real-time quotes or approve a longer maximum age.
+- F-1208 (P3, OPEN, by design): a rejected, or expired-with-partial-fill, rebalance order is not
+  retried for the same rebalance date (one order per symbol per date; ids use attempt 1). Any
+  retry policy (attempt > 1) needs its own reviewed change.
+- F-1209 (P3, OPEN, before activation): the rebalancer does not enforce drawdown or daily-loss
+  halts (`drawdown_halt_pct` proposed in #286). The scheduler (#24) or a state integration must
+  gate it before any unattended paper run.
+- F-1210 (P3, OPEN, #22): rebalance client ids (`se1-{ns}-rb|rs-...`) are foreign to the engine
+  parser by design. If the engine and the rebalancer ever share one paper account, broker
+  reconciliation (#22) must recognise them rather than halt.
