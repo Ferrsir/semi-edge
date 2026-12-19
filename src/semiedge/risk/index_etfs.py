@@ -19,7 +19,25 @@ from semiedge.risk.types import EarningsInfo
 
 __all__ = ["INDEX_ETFS_WITHOUT_EARNINGS", "IndexEtfAwareEarnings"]
 
-INDEX_ETFS_WITHOUT_EARNINGS: Final[frozenset[str]] = frozenset({"SPY", "QQQ", "IWM"})
+INDEX_ETFS_WITHOUT_EARNINGS: Final[frozenset[str]] = frozenset(
+    {
+        "SPY",
+        "QQQ",
+        "IWM",
+        # #283 (owner approval required): sector, international, real-estate, bond, gold and
+        # commodity funds of the factor/ETF universe; none reports earnings.
+        "SMH",
+        "SOXX",
+        "EFA",
+        "EEM",
+        "VNQ",
+        "TLT",
+        "IEF",
+        "GLD",
+        "DBC",
+        "SHY",
+    }
+)
 SOURCE: Final = "index_etf_no_earnings@ADR-020"
 
 
