@@ -21,7 +21,6 @@ from datetime import date
 from typing import Any
 
 from semiedge.security.untrusted import UntrustedText
-from semiedge.state.models import TERMINAL_STATUSES
 
 UNAVAILABLE = "unavailable"
 # Same rule as the state store's symbol check; the dashboard may not import the writer.
@@ -124,6 +123,44 @@ def _exit_label(kind: str, price: float | None, stop: float | None, target: floa
     return "exit"
 
 
+# Broker-acknowledged and still working (§6.4). "staged" was never sent; "submitting",
+# "submitted" and "unknown" are not acknowledged; "cancel_pending" may vanish at any moment.
+_CONFIRMED_PROTECTION = frozenset({"accepted", "partially_filled"})
+
+
+def _confirmed_protection(position: dict[str, Any], orders: Iterable[Any]) -> bool:
+    """F-1117: True only if confirmed protective sells for this position's current entry cover
+    exactly its remaining quantity (§9: protection qty must equal position qty) with a stop at or
+    above the recorded stop. Anything missing or inconsistent reads as not protected."""
+    qty, stop, entry = (
+        position.get("qty"),
+        _finite(position.get("stop")),
+        position.get("entry_client_order_id"),
+    )
+    if type(qty) is not int or qty < 1 or stop is None or stop <= 0:
+        return False
+    if not isinstance(entry, str) or not entry:
+        return False
+    covered = 0
+    for order in orders:
+        intent = order.intent
+        order_stop = _finite(intent.stop_price)
+        if (
+            order.status in _CONFIRMED_PROTECTION
+            and order.broker_order_id
+            and intent.symbol == position["symbol"]
+            and intent.parent_client_order_id == entry
+            and intent.side == "sell"
+            and order_stop is not None
+            and order_stop >= stop
+            and type(intent.qty) is int
+            and type(order.filled_qty) is int
+            and 0 <= order.filled_qty < intent.qty
+        ):
+            covered += intent.qty - order.filled_qty
+    return covered == qty
+
+
 def collect_desk(
     store: Any,
     *,
@@ -167,13 +204,11 @@ def collect_desk(
         entry_orders = len(entries)
         last_ordered = entries[-1].intent.symbol if entries else None
 
-    open_symbols = {str(p["symbol"]) for p in positions if p.get("status") in {"open", "exiting"}}
-    protection = [
-        o
-        for o in store.orders(kinds=["protection"])
-        if o.status not in TERMINAL_STATUSES and o.intent.symbol in open_symbols
-    ]
-    protected_symbols = {o.intent.symbol for o in protection}
+    open_rows = [p for p in positions if p.get("status") in {"open", "exiting"}]
+    protection = list(store.orders(kinds=["protection"])) if open_rows else []
+    protected_symbols = {
+        str(p["symbol"]) for p in open_rows if _confirmed_protection(p, protection)
+    }
     open_positions = tuple(
         OpenPosition(
             symbol=str(p["symbol"]),
@@ -184,8 +219,7 @@ def collect_desk(
             held=str(p.get("held_sessions", UNAVAILABLE)),
             protected=str(p["symbol"]) in protected_symbols,
         )
-        for p in positions
-        if p.get("status") in {"open", "exiting"}
+        for p in open_rows
     )
 
     trades = tuple(_closed_trades(store))
@@ -204,7 +238,7 @@ def collect_desk(
         risk_approved=risk_approved,
         risk_rejected=risk_rejected,
         entry_orders=entry_orders,
-        stops_armed=len(protection),
+        stops_armed=len(protected_symbols),
         top_symbol=str(eligible_rows[0]["symbol"]) if eligible_rows else None,
         last_rejected=last_rejected,
         last_approved=last_approved,
@@ -496,7 +530,7 @@ def _positions(desk: Desk) -> str:
     cards = "".join(
         f'<div class="card pos"><div class="pos-head"><b>{_sym(p.symbol)}</b>'
         f'<span class="pill {"ok" if p.protected else "bad"}">'
-        f"{'stop armed' if p.protected else 'no stop order'}</span></div>"
+        f"{'stop armed' if p.protected else 'stop not confirmed'}</span></div>"
         f'<div class="pos-line">{p.qty:,} sh @ {_money(p.entry)}</div>'
         f"{_range_bar(p)}"
         f'<div class="muted sm">{_held(p.held)}</div></div>'

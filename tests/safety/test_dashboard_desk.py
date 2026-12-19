@@ -103,7 +103,7 @@ def test_desk_shows_the_numbers_it_was_given():
     assert "-50.00" in seen
     assert "1 approved · 1 rejected" in seen
     assert "stop armed" in seen
-    assert "no stop order" in seen
+    assert "stop not confirmed" in seen
     assert "stop/target not recorded" in seen
     assert "no breakout" in seen
     assert "risk: max positions" in seen
@@ -306,3 +306,141 @@ def test_desk_symbol_rule_matches_the_store():
     from semiedge.state.store import SYMBOL_PATTERN as STORE_RULE
 
     assert DESK_RULE.pattern == STORE_RULE.pattern
+
+
+# ------------------------------------------------------------------ F-1117 (#229)
+# A position counts as protected only when broker-confirmed (accepted / partially_filled, with a
+# broker order id) protective sells for its current entry cover exactly its remaining quantity at
+# a stop at or above the recorded stop (spec phase2-4 §9: protection qty must equal position qty).
+
+
+class _ProtOrder:
+    def __init__(
+        self,
+        *,
+        status="accepted",
+        qty=100,
+        filled_qty=0,
+        stop=95.0,
+        parent="e1",
+        symbol="MU",
+        side="sell",
+        broker_order_id="b-1",
+    ):
+        self.intent = _Intent(f"p-{status}-{qty}-{stop}", "protection", symbol, side=side,
+                              parent=parent)  # fmt: skip
+        self.intent.qty = qty
+        self.intent.stop_price = stop
+        self.intent.limit_price = 110.0
+        self.status = status
+        self.filled_qty = filled_qty
+        self.broker_order_id = broker_order_id
+
+
+class _ProtStore:
+    def __init__(self, protection):
+        self.protection = protection
+
+    def orders(self, kinds):
+        return list(self.protection) if "protection" in kinds else []
+
+    def fills(self):
+        return []
+
+    def positions(self, include_closed=False):
+        return []
+
+    def active_halts(self):
+        return ()
+
+
+def _open_position(**changes):
+    row = {
+        "symbol": "MU",
+        "qty": 100,
+        "avg_entry_price": 100.0,
+        "stop": 95.0,
+        "target": 110.0,
+        "status": "open",
+        "entry_client_order_id": "e1",
+        "held_sessions": 1,
+    }
+    row.update(changes)
+    return row
+
+
+def _protection_desk(protection, position=None):
+    return collect_desk(
+        _ProtStore(protection),
+        mode="PAPER",
+        source="synthetic",
+        scan=None,
+        signals=[],
+        equity=[],
+        heartbeats=[],
+        positions=[position or _open_position()],
+        last_run=("post_close, ok", "now"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("protection", "position"),
+    [
+        pytest.param([_ProtOrder(status="staged")], None, id="staged-never-sent"),
+        pytest.param([_ProtOrder(status="submitting")], None, id="submitting"),
+        pytest.param([_ProtOrder(status="submitted")], None, id="submitted-unacknowledged"),
+        pytest.param([_ProtOrder(status="unknown")], None, id="unknown"),
+        pytest.param([_ProtOrder(status="cancel_pending")], None, id="cancel-pending"),
+        pytest.param([_ProtOrder(broker_order_id=None)], None, id="no-broker-id"),
+        pytest.param([_ProtOrder(qty=60)], None, id="covers-too-few"),
+        pytest.param([_ProtOrder(qty=150)], None, id="covers-too-many"),
+        pytest.param(
+            [_ProtOrder(qty=100), _ProtOrder(qty=100, broker_order_id="b-2")],
+            None,
+            id="duplicate-stops-oversell",
+        ),
+        pytest.param(
+            [_ProtOrder(status="partially_filled", filled_qty=40)],
+            None,
+            id="partial-leaves-too-few",
+        ),
+        pytest.param([_ProtOrder(parent="e0")], None, id="earlier-entry"),
+        pytest.param([_ProtOrder(symbol="NVDA")], None, id="other-symbol"),
+        pytest.param([_ProtOrder(stop=90.0)], None, id="obsolete-lower-stop"),
+        pytest.param([_ProtOrder(stop=None)], None, id="no-stop-price"),
+        pytest.param([_ProtOrder(side="buy")], None, id="not-a-sell"),
+        pytest.param([_ProtOrder()], _open_position(stop=None), id="position-stop-unknown"),
+        pytest.param(
+            [_ProtOrder()], _open_position(entry_client_order_id=None), id="position-entry-unknown"
+        ),
+    ],
+)
+def test_f1117_unconfirmed_or_mismatched_protection_is_not_armed(protection, position):
+    desk = _protection_desk(protection, position)
+    assert desk.stops_armed == 0
+    [shown] = desk.positions
+    assert shown.protected is False
+    assert "stop not confirmed" in _visible(render_desk(desk))
+
+
+@pytest.mark.parametrize(
+    ("protection", "position"),
+    [
+        pytest.param([_ProtOrder()], None, id="accepted-full-cover"),
+        pytest.param([_ProtOrder(stop=97.0)], None, id="raised-stop"),
+        pytest.param(
+            [_ProtOrder(status="partially_filled", filled_qty=40)],
+            _open_position(qty=60),
+            id="partial-fill-remaining-covers",
+        ),
+        pytest.param(
+            [_ProtOrder(status="staged"), _ProtOrder()], None, id="staged-replacement-ignored"
+        ),
+        pytest.param([_ProtOrder()], _open_position(status="exiting"), id="exiting"),
+    ],
+)
+def test_f1117_control_confirmed_full_cover_is_armed(protection, position):
+    desk = _protection_desk(protection, position)
+    assert desk.stops_armed == 1
+    [shown] = desk.positions
+    assert shown.protected is True

@@ -162,6 +162,19 @@ def _input_problems(proposal: EntryProposal, portfolio: PortfolioView) -> list[s
                 f"position {position.symbol}: qty must be > 0 and mark/entry prices finite > 0"
             )
     for order in portfolio.pending_orders:
+        # F-1116/F-1180: an unrecognised side drops out of buy_notional and a wrong entry flag out
+        # of the R09 slot count, so classification is validated here. Long-only: BUY <=> entry.
+        if (
+            not isinstance(order.symbol, str)
+            or not order.symbol
+            or not isinstance(order.side, OrderSide)
+            or type(order.is_entry) is not bool
+            or order.is_entry != (order.side is OrderSide.BUY)
+        ):
+            problems.append(
+                f"pending {order.symbol!r}: needs a symbol, an OrderSide side and a bool "
+                "is_entry, with BUY exactly when is_entry"
+            )
         if not _whole(order.remaining_qty, 1) or not (
             _finite(order.valuation_price) and order.valuation_price > 0
         ):

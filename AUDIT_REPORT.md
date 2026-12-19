@@ -1107,3 +1107,30 @@ The optional explicit reviewed/run commit fields in a future review-record schem
 are an audit-trace improvement; current engine/manifest/artifact content binding
 is accepted for coverage. The review's D1 empty-diff proof request is closed by
 literal base/run/final SHA, pathspec, zero diff and exit-code evidence on PR277.
+
+## F-1116 / F-1117 corrections and F-1180 (#229), 2026-12-19 (Claude)
+
+Written against `main` `4986131`; Codex's closed PR #231 was read for context only, not reused.
+
+- **F-1116 (P2, FIXED pending review):** `RiskManager` R02 (`_input_problems`) now rejects a
+  pending order whose `side` is not an `OrderSide` member (including a plain `"buy"` string that
+  compares equal to `OrderSide.BUY`) or whose `is_entry` is not exactly a `bool`.
+- **F-1180 (P2, new, FIXED pending review):** with valid types, a pending `BUY` flagged
+  `is_entry=False` still dropped out of the R09 position-slot count, and a pending order with a
+  missing or empty symbol could never match R08's duplicate check. The system is long-only and
+  every pending BUY is an entry (spec §2.6/§9 order kinds), so R02 also requires `BUY` exactly
+  when `is_entry` and a non-empty `str` symbol. Valid BUY-entry and SELL-exit behavior and all
+  risk ceilings are unchanged.
+- **F-1117 (P2, FIXED pending review):** the desk (`collect_desk`) now marks a position protected,
+  and counts it in `stops_armed`, only when broker-acknowledged (`accepted`/`partially_filled`,
+  with a broker order id) protective sells for the position's current entry cover exactly its
+  remaining quantity (spec §9: protection qty must equal position qty) at a stop at or above the
+  recorded stop. `staged`, `submitting`, `submitted`, `unknown` and `cancel_pending` rows, too few
+  or too many shares, an earlier entry, a lower stop, or a missing stop/entry id read as not
+  protected. `stops_armed` now counts protected positions, not order rows. The position pill
+  reads "stop not confirmed" instead of "no stop order". The desk shows persisted state only; it
+  does not contact a broker or replace reconciliation.
+
+Reproduction: `uv run pytest -q tests/safety/test_risk_manager.py tests/safety/test_dashboard_desk.py
+-k "f1116 or f1117 or f1180 or numbers_it_was_given or f063"`. With the two source files at `main`
+and the new tests: 31 failed, 10 passed (controls). With the fix: 41 passed.
