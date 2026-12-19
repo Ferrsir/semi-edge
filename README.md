@@ -3,25 +3,27 @@
 Semiconductor research and **paper-trading-only** platform under development. Live trading is
 prohibited in code, config and policy.
 
-## Status (2026-11-13)
-"Tested" means covered by the offline suite in CI. Nothing is deployed, and no result here is
-evidence of a trading edge.
+## Status (2026-12-18)
+"Tested" means covered by the offline suite in CI (`3,212` passed, `2` skipped at `4986131`). Nothing is deployed for automated trading, **0 historical strategies have passed pre-registered gates**, and no result here is evidence of a trading edge.
+
+Following the 2026-12-18 audit pivot (**Milestone #13: EPIC 13 — Factor Ranker v1 & Paper Bot Pivot**), intraday OHLCV, ML meta-labeling, consensus peer-earnings, and price-only collection tracks are archived. Current focus is bugfixing (`#229`, `#281`–`#283`), screening the equal-weight US-GAAP fundamental + momentum ranker (`factor_ranker_v1`, PR `#288` / `#284`–`#285`), and completing the monthly Alpaca Paper bot (`#213`, `#286`–`#287`).
 
 | Area | Module | State |
 |---|---|---|
 | Configuration, paper-only safety guards | `semiedge.config`, `semiedge.safety` | implemented, tested |
-| Read-only paper account snapshot | `semiedge.broker.account` | implemented, tested (#39) |
-| Data layer: calendar, sources, Parquet store, validation | `semiedge.data` | implemented, tested (#36) |
-| Offline fixture ingestion, split normalization | `semiedge.data.csv_import`, `semiedge.data.splits` | implemented, tested (#45, #61) |
-| Indicators, `momentum_v1`, position sizing | `semiedge.indicators`, `.strategy`, `.risk.sizing` | implemented, tested (#48) |
+| Read-only paper account snapshot, SIM gateway | `semiedge.broker` | implemented, tested (#39, #164); Alpaca-only |
+| Data layer: calendar, sources, Parquet store, validation, splits | `semiedge.data` | implemented, tested (#36, #45, #61, #77); `sec_edgar.py` planned (#284) |
+| Indicators, `momentum_v1` (retired), `core_exposure_v1`, sizing | `semiedge.indicators`, `.strategy`, `.risk` | implemented, tested; `#229` (F-1116/F-1117) open |
 | Signal report + CLI | `semiedge.reporting`, `semiedge.cli` | implemented, tested (#50) |
-| Backtest engine, performance metrics | `semiedge.backtest` | implemented, tested (#75, #81) |
-| Risk manager, state store | `semiedge.risk.manager`, `semiedge.state` | implemented, tested (#69, #78) |
-| Earnings calendar, corporate actions, trading dashboard | — | in progress or in review (#20, #77, #82) |
-| Order lifecycle, reconciliation, scheduler, notifications, deployment | — | planned (#21–#27) |
+| Backtest engine, metrics, strategy replays | `semiedge.backtest` | implemented, tested; `#281` (P1 `core_exposure.py` lookahead) and `#282` (P2 hardening) open |
+| Risk manager, SQLite state store | `semiedge.risk.manager`, `semiedge.state` | implemented, tested (#69, #78, #167) |
+| Trading dashboard, earnings calendar | `semiedge.dashboard`, `semiedge.data.earnings` | implemented (#82/#100/#109/#117/#120, #88); `TSM` blocked on Finnhub `2330.TW` |
+| Research archive (H1/H4b/H5/H6/H6b/PEAD/peer/price-only) | `semiedge.research` | failed/blocked/archived; see `docs/research/STRATEGY_REGISTRY.md` |
+| Execution (`OrderManager`, rebalancer), reconciliation, scheduler, alerts, deploy | `semiedge.execution` | **not built yet** (only `client_ids.py`, 96 LOC; `#21`–`#27`, `#213`, `#287`) |
 
 See [project brief](docs/PROJECT_BRIEF.md), [architecture](docs/ARCHITECTURE.md), the agent
-rules in [AGENTS.md](AGENTS.md), task board in [BOARD.md](BOARD.md), [engineering policy](docs/governance/ENGINEERING_POLICY.md),
+rules in [AGENTS.md](AGENTS.md), task board in [BOARD.md](BOARD.md), strategy outcomes in
+[STRATEGY_REGISTRY.md](docs/research/STRATEGY_REGISTRY.md), [engineering policy](docs/governance/ENGINEERING_POLICY.md),
 [testing](docs/TESTING.md) and [setup status](docs/governance/ENGINEERING_SETUP_REPORT.md).
 
 ## Offline data pipeline
