@@ -56,9 +56,9 @@ def _rows(row):
     return {s: row.copy() for s in SYMBOLS}
 
 
-def _entry(qty=10, limit=101.0, stop=95.0, target=110.0):
+def _entry(qty=10, limit=101.0, stop=95.0, target=110.0, symbol="SPY"):
     proposal = EntryProposal(
-        "SPY", DAY, DAY, "core_exposure_v1", "1", 1, 0.0, 100.0, 1.0, stop, target, qty
+        symbol, DAY, DAY, "core_exposure_v1", "1", 1, 0.0, 100.0, 1.0, stop, target, qty
     )
     return Entry(proposal, qty, limit, 50.0)
 
@@ -240,3 +240,124 @@ def test_missing_required_symbol_refuses_whole_replay(account):
         replay(
             {"SPY": _frame(), "QQQ": _frame()}, DAYS[199], DAYS[230], account.risk, account.costs
         )
+
+
+# --- #281: causal clocks at the session open (F-1190, F-1191) ---------------------------------
+
+
+def _fills(account):
+    return [e for e in account.events if e.get("side") in ("buy", "sell")]
+
+
+def test_held_intrabar_stop_cannot_fund_an_entry_at_the_same_open(account):
+    # A stop that trades later in session t is unknown at 09:30, so its proceeds cannot pay
+    # for an entry at the open of t, and the entry is checked against the cash held at the open.
+    account.cash = 500.0
+    account.positions["SPY"] = Position(40, 100.0, 95.0, 105.0, 100.0, DAYS[219])
+    account.entries = [_entry(symbol="QQQ")]
+    rows = _rows(_row())
+    rows["SPY"] = _row(o=100.0, high=101.0, low=94.0, close=96.0)
+    account.open_session(DAY, rows)
+    assert "QQQ" not in account.positions
+    assert "SPY" not in account.positions
+    reasons = [e["reason"] for e in account.events]
+    assert reasons == ["entry_insufficient_cash", "stop"]
+    (stop,) = _fills(account)
+    assert (stop["clock"], stop["price"]) == ("intrabar", 95.0)
+    assert account.cash == 500.0 + 40 * 95.0
+
+
+def test_held_intrabar_target_is_also_evaluated_after_open_entries(account):
+    account.cash = 500.0
+    account.positions["SPY"] = Position(40, 100.0, 95.0, 105.0, 100.0, DAYS[219])
+    account.entries = [_entry(symbol="QQQ")]
+    rows = _rows(_row())
+    rows["SPY"] = _row(o=100.0, high=106.0, low=99.0, close=104.0)
+    account.open_session(DAY, rows)
+    assert [e["reason"] for e in account.events] == ["entry_insufficient_cash", "target"]
+    assert _fills(account)[0]["clock"] == "intrabar"
+
+
+def test_open_clock_exits_still_fund_entries_at_the_same_open(account):
+    # Gap and exit-intent sales are executable at the open price; spec order of work places
+    # them before entries. This is unchanged by #281.
+    account.cash = 500.0
+    account.positions["SPY"] = Position(40, 100.0, 95.0, 105.0, 100.0, DAYS[219])
+    account.positions["IWM"] = Position(5, 100.0, 95.0, 105.0, 100.0, DAYS[219], "trend_exit")
+    account.entries = [_entry(symbol="QQQ")]
+    rows = _rows(_row())
+    rows["SPY"] = _row(o=94.0, high=95.0, low=93.0, close=94.0)
+    account.open_session(DAY, rows)
+    fills = _fills(account)
+    assert [(e["symbol"], e["reason"], e["clock"]) for e in fills] == [
+        ("SPY", "stop_gap", "open"),
+        ("IWM", "trend_exit", "open"),
+        ("QQQ", "entry", "open"),
+    ]
+    assert account.positions["QQQ"].qty == 10
+
+
+def test_surviving_held_position_is_checked_intrabar_after_entries(account):
+    account.positions["SPY"] = Position(10, 100.0, 95.0, 105.0, 100.0, DAYS[219])
+    account.entries = [_entry(symbol="QQQ")]
+    rows = _rows(_row())
+    rows["SPY"] = _row(o=100.0, high=101.0, low=94.0, close=96.0)
+    account.open_session(DAY, rows)
+    assert [(e["symbol"], e["reason"]) for e in account.events] == [
+        ("QQQ", "entry"),
+        ("SPY", "stop"),
+    ]
+    assert "QQQ" in account.positions
+
+
+def test_entry_bar_stop_target_tie_is_stop_first_with_explicit_clocks(account):
+    account.entries = [_entry(stop=95.0, target=105.0)]
+    account.open_session(DAY, _rows(_row(o=100.0, high=106.0, low=94.0, close=100.0)))
+    assert not account.positions
+    buy, sell = _fills(account)
+    assert (buy["reason"], buy["clock"], buy["price"]) == ("entry", "open", 100.0)
+    assert (sell["reason"], sell["clock"], sell["price"]) == ("stop", "intrabar", 95.0)
+
+
+def test_every_replay_fill_records_a_causal_clock(account):
+    frames = {s: _frame() for s in SYMBOLS}
+    result = replay(frames, DAYS[199], DAYS[239], account.risk, account.costs)
+    fills = [e for e in result["events"] if e.get("side") in ("buy", "sell")]
+    assert fills
+    assert all(e["clock"] in ("open", "intrabar", "close") for e in fills)
+    assert all(e["clock"] == "open" for e in fills if e["side"] == "buy")
+
+
+def test_sell_refuses_a_missing_or_unknown_clock(account):
+    account.positions["SPY"] = Position(1, 100.0, 95.0, 105.0, 100.0, DAY)
+    with pytest.raises(TypeError):
+        account.sell("SPY", DAY, 100.0, "stop")  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="clock"):
+        account.sell("SPY", DAY, 100.0, "stop", clock="later")
+    assert "SPY" in account.positions
+    assert not account.events
+
+
+def test_held_missing_bar_is_not_checked_intrabar_and_entry_uses_open_cash(account):
+    # #259: a missing held bar keeps the position, emits a diagnostic, and never reaches the
+    # intrabar pass; an entry that cannot be paid at the open is refused, not resized.
+    account.cash = 500.0
+    account.positions["SPY"] = Position(40, 100.0, 95.0, 105.0, 100.0, DAYS[219])
+    account.entries = [_entry(symbol="QQQ")]
+    rows = _rows(_row())
+    rows["SPY"] = _row(o=math.nan, high=math.nan, low=math.nan, close=math.nan)
+    account.open_session(DAY, rows)
+    assert [e["reason"] for e in account.events] == [
+        "held_bar_missing",
+        "entry_insufficient_cash",
+    ]
+    assert account.positions["SPY"].qty == 40
+    assert account.cash == 500.0
+
+
+def test_intrabar_check_refuses_a_partial_bar_instead_of_skipping_protection(account):
+    account.positions["SPY"] = Position(10, 100.0, 95.0, 105.0, 100.0, DAYS[219])
+    rows = _rows(_row())
+    rows["SPY"] = _row(o=100.0, high=math.nan, low=math.nan, close=100.0)
+    with pytest.raises(ValueError, match="intrabar"):
+        account.open_session(DAY, rows)

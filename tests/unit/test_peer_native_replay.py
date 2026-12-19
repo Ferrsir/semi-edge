@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 from test_peer_earnings_engine import candidate
 
+from semiedge.backtest.core_exposure import BaselineReplay
 from semiedge.backtest.core_exposure import replay as etf_replay
 from semiedge.config.loader import load_backtest_settings, load_risk_profile
 from semiedge.data.calendar import TradingCalendar
@@ -503,3 +504,14 @@ def test_source_population_binding_retains_unselected_announcer(setup):
         )
     reversed_source = inputs.prepare(list(reversed(full.candidates)), bars, DAYS)
     assert reversed_source.source_population_sha256 == full.source_population_sha256
+
+
+def test_native_and_etf_accounts_inherit_the_causal_open_sequence(setup):
+    # #281: neither adapter may re-implement the open; they inherit BaselineReplay's ordering
+    # (open-clock exits, entries, then intrabar) and its explicit fill clocks.
+    for name in ("open_session", "protect", "sell"):
+        assert getattr(native._NativeAccount, name) is getattr(BaselineReplay, name)
+    account = run(setup)
+    fills = [e for e in account.events if e.get("side")]
+    assert fills
+    assert all(e["clock"] in ("open", "intrabar", "close") for e in fills)
