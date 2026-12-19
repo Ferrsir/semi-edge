@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Final, get_args
 
-from semiedge.risk.types import OrderSide
 from semiedge.state.models import OrderKind
 
 CLIENT_ORDER_ID_PREFIX: Final = "se1"
@@ -98,18 +97,19 @@ def parse_client_order_id(value: object) -> ParsedClientOrderId | None:
 
 # ------------------------------------------------------------------ periodic rebalancer (#287)
 #
-# ``se1-{ns}-{rb|rs}-{YYYYMMDD}-{SYMBOL}-{attempt}``: the same prefix, namespace hash, symbol
-# pattern and 48-character limit as above, with its own side codes. The namespace comes from the
-# *strategy* (``rebalance_namespace``), not from a state DB, so the id of one rebalance order is
-# fixed by ``(strategy, rebalance_date, symbol, side)`` alone: even a wiped local ledger reproduces
-# the same id, and the broker's duplicate-id rejection prevents a second order. The engine parser
-# above never matches these ids (its codes are en/pr/tx/fx), so they stay foreign to the engine.
+# ``se1-{ns}-rb-{YYYYMMDD}-{SYMBOL}-{attempt}``: the same prefix, namespace hash, symbol pattern and
+# 48-character limit as above, with the code ``rb`` (rebalance). The namespace comes from the
+# *strategy* (``rebalance_namespace``), not from a state DB, and the id deliberately carries **no
+# side**: one rebalance order is identified by ``(strategy, rebalance_date, symbol)`` alone, the
+# same key as the ledger's ``UNIQUE`` constraint. So even a wiped local ledger reproduces the
+# same id, whichever side a later plan picks, and the broker's duplicate-id rejection prevents a
+# second order for that symbol and date (F-1252). The engine parser above never matches these
+# ids (its codes are en/pr/tx/fx), so they stay foreign to the engine.
 
-_REBALANCE_CODE: Final[dict[OrderSide, str]] = {OrderSide.BUY: "rb", OrderSide.SELL: "rs"}
-_REBALANCE_SIDE: Final = {v: k for k, v in _REBALANCE_CODE.items()}
+_REBALANCE_CODE: Final = "rb"
 _STRATEGY: Final = re.compile(r"[a-z][a-z0-9_]{0,31}")
 _REBALANCE_ID: Final = re.compile(
-    rf"{CLIENT_ORDER_ID_PREFIX}-(?P<ns>[0-9a-f]{{8}})-(?P<code>rb|rs)-"
+    rf"{CLIENT_ORDER_ID_PREFIX}-(?P<ns>[0-9a-f]{{8}})-{_REBALANCE_CODE}-"
     r"(?P<day>[0-9]{8})-(?P<rest>.+)"
 )
 
@@ -117,7 +117,6 @@ _REBALANCE_ID: Final = re.compile(
 @dataclass(frozen=True, slots=True)
 class ParsedRebalanceClientOrderId:
     namespace: str
-    side: OrderSide
     rebalance_date: date
     symbol: str
     attempt: int
@@ -131,12 +130,11 @@ def rebalance_namespace(strategy: str) -> str:
 
 
 def make_rebalance_client_order_id(
-    ns: str, side: OrderSide, rebalance_date: date, symbol: str, attempt: int = 1
+    ns: str, rebalance_date: date, symbol: str, attempt: int = 1
 ) -> str:
+    """The side-independent id of the one order for ``symbol`` in one rebalance."""
     if type(ns) is not str or _NAMESPACE.fullmatch(ns) is None:
         raise ValueError("namespace must be 8 lowercase hex characters")
-    if type(side) is not OrderSide:
-        raise ValueError("side must be an OrderSide")
     if type(rebalance_date) is not date:  # a datetime is a date subclass; refuse it
         raise ValueError("rebalance_date must be a date")
     if type(symbol) is not str or _SYMBOL.fullmatch(symbol) is None:
@@ -144,7 +142,7 @@ def make_rebalance_client_order_id(
     if type(attempt) is not int or not 1 <= attempt <= 99:
         raise ValueError("attempt must be an int from 1 to 99")
     value = (
-        f"{CLIENT_ORDER_ID_PREFIX}-{ns}-{_REBALANCE_CODE[side]}-{rebalance_date:%Y%m%d}-"
+        f"{CLIENT_ORDER_ID_PREFIX}-{ns}-{_REBALANCE_CODE}-{rebalance_date:%Y%m%d}-"
         f"{symbol}-{attempt}"
     )
     if len(value) > MAX_LENGTH:  # pragma: no cover - unreachable with the patterns above
@@ -164,10 +162,9 @@ def parse_rebalance_client_order_id(value: object) -> ParsedRebalanceClientOrder
     try:
         day = m["day"]
         session = date.fromisoformat(f"{day[:4]}-{day[4:6]}-{day[6:]}")
-        side = _REBALANCE_SIDE[m["code"]]
-        parsed = ParsedRebalanceClientOrderId(m["ns"], side, session, symbol, int(attempt))
-        canonical = make_rebalance_client_order_id(m["ns"], side, session, symbol, parsed.attempt)
-    except (KeyError, ValueError):
+        parsed = ParsedRebalanceClientOrderId(m["ns"], session, symbol, int(attempt))
+        canonical = make_rebalance_client_order_id(m["ns"], session, symbol, parsed.attempt)
+    except ValueError:
         return None
     if _ATTEMPT.fullmatch(attempt) is None or canonical != value:
         return None

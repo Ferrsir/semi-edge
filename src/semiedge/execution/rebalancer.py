@@ -329,9 +329,10 @@ class AllocationLine:
 
 @dataclass(frozen=True, slots=True)
 class RebalancePlan:
-    equity: float
+    equity: float  # cash + positions at the quotes
     cash: float
-    buy_budget: float  # cash + estimated sell proceeds - reserved - buffer, floored at 0
+    spendable_cash: float  # min(cash, buying_power): the most buys may ever spend
+    buy_budget: float  # spendable + estimated sell proceeds - reserved - buffer, floored at 0
     buy_scale: float  # 1.0, or < 1.0 when buys were scaled down to the budget
     allocations: tuple[AllocationLine, ...]
     orders: tuple[RebalanceOrderIntent, ...]  # sells (by symbol), then buys (by symbol)
@@ -433,15 +434,19 @@ def plan_rebalance(
     *,
     assets: Mapping[str, AssetInfo],
     now: datetime,
+    buying_power: float | None = None,
     reserved_cash: float = 0.0,
     frozen_symbols: frozenset[str] = frozenset(),
 ) -> RebalancePlan:
     """Plan the orders that move ``positions`` toward ``targets``. Pure and deterministic.
 
     ``targets`` must name every symbol of the universe (zero weight = hold none); a held symbol
-    outside it is an unknown position and refuses the plan. ``cash`` is the spendable cash (no
-    margin); ``reserved_cash`` is already committed to open buy orders. ``frozen_symbols`` already
-    have an order for this rebalance and get no new one.
+    outside it is an unknown position and refuses the plan. ``cash`` is the account's settled-or-
+    not cash balance (no margin); it values the account (``equity = cash + positions``) and so
+    drives weights and sell sizes. ``buying_power`` (the broker's figure, if given) only caps buys:
+    buys never spend more than ``min(cash, buying_power)``, so neither margin nor a broker hold is
+    ever used (F-1251). ``reserved_cash`` is already committed to open buy orders.
+    ``frozen_symbols`` already have an order for this rebalance and get no new one.
     """
     if not isinstance(constraints, RebalanceConstraints):
         raise RebalanceInputError("invalid_constraints", "constraints must be RebalanceConstraints")
@@ -450,6 +455,8 @@ def plan_rebalance(
     held = _validated_positions(positions, weights)
     if not _number(cash) or cash < 0:
         raise RebalanceInputError("negative_cash", "cash must be finite and >= 0 (no margin)")
+    if buying_power is not None and (not _number(buying_power) or buying_power < 0):
+        raise RebalanceInputError("invalid_input", "buying_power must be finite and >= 0")
     if not _number(reserved_cash) or reserved_cash < 0:
         raise RebalanceInputError("invalid_input", "reserved_cash must be finite and >= 0")
     if not isinstance(frozen_symbols, frozenset) or not frozen_symbols <= set(weights):
@@ -481,13 +488,16 @@ def plan_rebalance(
     sells, proceeds = _plan_sells(
         [c for c in candidates if c.side is OrderSide.SELL], constraints, skipped
     )
-    budget = max(0.0, float(cash) + proceeds - reserved_cash - constraints.cash_buffer_pct * equity)
+    spendable = float(cash) if buying_power is None else min(float(cash), float(buying_power))
+    buffer = constraints.cash_buffer_pct * equity
+    budget = max(0.0, spendable + proceeds - reserved_cash - buffer)
     buys, scale = _plan_buys(
         [c for c in candidates if c.side is OrderSide.BUY], budget, constraints, skipped
     )
     return RebalancePlan(
         equity=equity,
         cash=float(cash),
+        spendable_cash=spendable,
         buy_budget=budget,
         buy_scale=scale,
         allocations=tuple(allocations),
@@ -722,8 +732,8 @@ class RetryPolicy:
             raise ValueError("max_attempts must be an int from 1 to 10")
         if not _number(self.base_delay_seconds) or self.base_delay_seconds < 0:
             raise ValueError("base_delay_seconds must be >= 0")
-        if not _number(self.max_delay_seconds) or self.max_delay_seconds > 60:
-            raise ValueError("max_delay_seconds must be at most 60")
+        if not _number(self.max_delay_seconds) or not 0 <= self.max_delay_seconds <= 60:
+            raise ValueError("max_delay_seconds must be in [0, 60]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -737,7 +747,11 @@ class RebalanceJob:
 
 @dataclass(frozen=True, slots=True)
 class RebalanceReport:
-    """``complete``: nothing left to do; ``in_progress``: rerun later; ``blocked``: see reasons."""
+    """``complete``: nothing left to do; ``in_progress``: rerun later; ``blocked``: see reasons.
+
+    ``submitted`` lists the client ids *attempted* in this run, whatever their outcome (accepted,
+    rejected, unknown or adopted after a duplicate-id rejection); ``orders`` has their states.
+    """
 
     status: RunStatus
     strategy: str
@@ -823,6 +837,10 @@ class RebalanceExecutor:
         _aware(now, "now")
         if not isinstance(job, RebalanceJob):
             raise TypeError("job must be a RebalanceJob")
+        if not isinstance(job.constraints, RebalanceConstraints):  # F-1258: before any use
+            raise RebalanceInputError(
+                "invalid_constraints", "constraints must be RebalanceConstraints"
+            )
         assert_within_approved_ceilings(job.constraints)
         _validated_targets(job.targets, job.constraints)  # before any symbol reaches the broker
         if type(job.rebalance_date) is not date:
@@ -846,11 +864,12 @@ class RebalanceExecutor:
         plan = plan_rebalance(
             job.targets,
             positions,
-            min(snapshot.cash, snapshot.buying_power),
+            snapshot.cash,  # values the account; buying power only caps buys (F-1251)
             job.quotes,
             job.constraints,
             assets=assets,
             now=now,
+            buying_power=snapshot.buying_power,
             reserved_cash=_reserved_for_open_buys(rows),
             frozen_symbols=frozenset(r.symbol for r in rows if r.symbol in job.targets),
         )
@@ -993,9 +1012,7 @@ class RebalanceExecutor:
         self, job: RebalanceJob, namespace: str, intent: RebalanceOrderIntent, now: datetime
     ) -> tuple[str, str | None]:
         """Send one intent; ``(client id, block reason or None)``."""
-        client_id = make_rebalance_client_order_id(
-            namespace, intent.side, job.rebalance_date, intent.symbol
-        )
+        client_id = make_rebalance_client_order_id(namespace, job.rebalance_date, intent.symbol)
         order_request = FractionalOrderRequest(
             client_order_id=client_id,
             symbol=intent.symbol,
@@ -1022,7 +1039,7 @@ class RebalanceExecutor:
             now=now,
         )
         try:
-            order = self._with_retry(partial(self._gateway.send_fractional_order, order_request))
+            order = self._with_retry(partial(self._send_once, order_request))
         except OrderRejected as exc:
             if exc.duplicate_client_order_id:
                 # The broker already holds this id (e.g. a wiped ledger): adopt, never resend.
@@ -1037,6 +1054,11 @@ class RebalanceExecutor:
             self._ledger.mark_unknown(client_id, error=_untrusted(exc), now=now)
             return client_id, f"unknown_order:{client_id}"
         return client_id, self._apply(client_id, order, now)
+
+    def _send_once(self, order_request: FractionalOrderRequest) -> FractionalBrokerOrder:
+        """One send attempt; the safety flags are re-read before each one, 429 retries included."""
+        self._assert_submission_allowed()
+        return self._gateway.send_fractional_order(order_request)
 
     def _adopt(self, client_id: str, now: datetime) -> str | None:
         try:

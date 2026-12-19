@@ -122,6 +122,7 @@ class FakeGateway:
         assets: dict[str, AssetInfo] | None = None,
     ) -> None:
         self.cash = cash
+        self.buying_power: float | None = None  # None: equal to cash (a plain cash account)
         self.positions: dict[str, Decimal] = dict(positions or {})
         self.marks = dict(marks or PRICES)
         self.assets = assets or {s: asset(s) for s in UNIVERSE}
@@ -219,7 +220,7 @@ class FakeGateway:
             equity=self.cash + long_value,
             last_equity=self.cash + long_value,
             cash=self.cash,
-            buying_power=self.cash,
+            buying_power=self.cash if self.buying_power is None else self.buying_power,
             long_market_value=long_value,
             pattern_day_trader=None,
             trading_blocked=self.trading_blocked,

@@ -309,3 +309,26 @@ def test_partial_sell_below_min_trade_is_skipped() -> None:
     assert [(s.symbol, s.side, s.reason) for s in result.skipped] == [
         ("QUAL", OrderSide.SELL, "below_min_trade")
     ]
+
+
+def test_buying_power_caps_buys_but_never_values_the_account() -> None:
+    """F-1251: equity and weights use true cash; buying power only caps buys."""
+    held = {"VLUE": Decimal("18.181818182")}
+    capped = plan(SAFE, held, cash=8000.0, buying_power=2000.0)
+    uncapped = plan(SAFE, held, cash=8000.0)
+    assert capped.equity == uncapped.equity == pytest.approx(10_000.0, abs=0.01)
+    assert capped.allocations == uncapped.allocations
+    assert capped.sells == uncapped.sells == ()
+    assert capped.spendable_cash == 2000.0
+    assert uncapped.spendable_cash == 8000.0
+    assert capped.buy_budget == pytest.approx(2000.0 - 50.0)
+    assert sum(o.estimated_value for o in capped.buys) <= capped.buy_budget + 1e-9
+    margin = plan(SAFE, cash=1000.0, buying_power=4000.0)
+    assert margin.spendable_cash == 1000.0  # never margin
+
+
+@pytest.mark.parametrize("value", [-1.0, math.nan, math.inf, True])
+def test_invalid_buying_power_fails_closed(value: object) -> None:
+    with pytest.raises(RebalanceInputError) as info:
+        plan(SAFE, buying_power=value)
+    assert info.value.code == "invalid_input"

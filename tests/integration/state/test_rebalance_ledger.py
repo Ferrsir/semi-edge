@@ -262,3 +262,108 @@ def test_writer_lock_and_file_identity(tmp_path: Path, path: Path) -> None:
     closed.close()
     with pytest.raises(StateStoreError, match="closed"):
         closed.orders_for("factor_etf_v1", DAY)
+
+
+def test_schema_unique_constraint_holds_without_the_python_pre_check(
+    ledger: RebalanceLedger, path: Path
+) -> None:
+    """F-1254: the DDL itself refuses a second order for one (strategy, date, symbol)."""
+    ledger.begin_submit(new_order(), now=T0)
+    conn = sqlite3.connect(path)
+    try:
+        with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+            conn.execute(
+                "INSERT INTO rebalance_orders (client_order_id, strategy, rebalance_date, symbol, "
+                "side, qty, notional, fractional, order_type, time_in_force, reference_price, "
+                "reference_source, reference_as_of, position_qty_before, status, filled_qty, "
+                "created_at, updated_at) VALUES ('se1-0123abcd-rb-20261231-QUAL-2', "
+                "'factor_etf_v1', '2026-12-31', 'QUAL', 'sell', '1', NULL, 1, 'market', 'day', "
+                "180.0, 'mid', '2027-01-04T14:34:00+00:00', '0', 'submitting', '0', "
+                "'2027-01-04T14:35:00+00:00', '2027-01-04T14:35:00+00:00')"
+            )
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "DROP TRIGGER slippage_log_no_update",
+        "DROP TRIGGER rebalance_orders_no_delete",
+        "DROP TABLE slippage_log",
+        "CREATE TABLE extra (x INTEGER)",
+    ],
+)
+def test_reopen_refuses_a_ledger_whose_tables_or_triggers_changed(path: Path, sql: str) -> None:
+    """F-1257 regression: on ffa4df9 a ledger without its append-only guards reopened."""
+    RebalanceLedger(path, now=T0).close()
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute(sql)
+        conn.commit()
+    finally:
+        conn.close()
+    with pytest.raises(StateStoreError, match=r"tables|triggers"):
+        RebalanceLedger(path, now=T0)
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("reference_as_of", "not-a-timestamp"),
+        ("reference_as_of", "2027-01-04T14:34:00"),  # naive
+        ("reference_price", "abc"),
+        ("reference_price", -1.0),
+        ("filled_avg_price", 0.0),
+        ("rebalance_date", "2026-13-01"),
+        ("reference_source", "vwap"),
+        ("fractional", 2),
+        ("qty", "1"),  # both qty and notional
+    ],
+)
+def test_corrupt_order_rows_raise_state_store_error(
+    ledger: RebalanceLedger, path: Path, column: str, value: object
+) -> None:
+    """F-1257 regression: corrupt rows raised raw ValueError or were cast through on ffa4df9."""
+    ledger.begin_submit(new_order(), now=T0)
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute("PRAGMA ignore_check_constraints = ON")
+        conn.execute(f"UPDATE rebalance_orders SET {column} = ?", (value,))  # noqa: S608
+        conn.commit()
+    finally:
+        conn.close()
+    with pytest.raises(StateStoreError):
+        ledger.order(CID)
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("fill_price", "abc"),
+        ("slippage_bps", "nan"),
+        ("final_status", "rejected"),
+        ("est_sec_fee", -1.0),
+        ("filled_at", "yesterday"),
+        ("intended_qty", "1"),  # both intended sizes
+    ],
+)
+def test_corrupt_slippage_rows_raise_state_store_error(
+    ledger: RebalanceLedger, path: Path, column: str, value: object
+) -> None:
+    ledger.begin_submit(new_order(), now=T0)
+    ledger.record_slippage(slippage(), now=T0)
+    conn = sqlite3.connect(path)
+    try:  # bypass the append-only trigger to simulate on-disk corruption
+        conn.execute("PRAGMA ignore_check_constraints = ON")
+        conn.execute("DROP TRIGGER slippage_log_no_update")
+        conn.execute(f"UPDATE slippage_log SET {column} = ?", (value,))  # noqa: S608
+        conn.execute(
+            "CREATE TRIGGER slippage_log_no_update BEFORE UPDATE ON slippage_log "
+            "BEGIN SELECT RAISE(ABORT, 'slippage_log is append-only'); END"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    with pytest.raises(StateStoreError):
+        ledger.slippage_log()

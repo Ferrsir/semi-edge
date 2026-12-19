@@ -36,7 +36,17 @@ from typing import Final, Literal, cast, get_args
 
 from semiedge.risk.types import OrderSide
 from semiedge.state._lock import WriterLock
-from semiedge.state._reader import StateStoreError, date_text, ts_text
+from semiedge.state._reader import (
+    StateStoreError,
+    _choice,
+    _float,
+    _opt_str,
+    _parse_date,
+    _parse_opt_ts,
+    _parse_ts,
+    date_text,
+    ts_text,
+)
 from semiedge.state.migrations import split_statements
 
 __all__ = [
@@ -291,15 +301,6 @@ def _short_text(value: object, field: str) -> str:
     return value[:_MAX_TEXT]
 
 
-def _parse_ts(value: object, field: str) -> datetime:
-    if type(value) is not str:
-        raise StateStoreError(f"stored {field} is not text")
-    parsed = datetime.fromisoformat(value)
-    if parsed.tzinfo is None:
-        raise StateStoreError(f"stored {field} is naive")
-    return parsed
-
-
 def _side(value: object) -> OrderSide:
     if type(value) is not OrderSide:
         raise StateStoreError("side must be an OrderSide")
@@ -319,83 +320,89 @@ _SLIPPAGE_COLUMNS: Final = (
 )
 
 
+def _stored_positive(value: object, field: str) -> float:
+    number = _float(value, field)
+    if number <= 0:
+        raise StateStoreError(f"stored {field} is not positive")
+    return number
+
+
+def _stored_non_negative(value: object, field: str) -> float:
+    number = _float(value, field)
+    if number < 0:
+        raise StateStoreError(f"stored {field} is negative")
+    return number
+
+
+def _stored_sizes(qty: object, notional: object) -> tuple[Decimal | None, Decimal | None]:
+    sizes = _parse_opt_decimal(qty, "qty"), _parse_opt_decimal(notional, "notional")
+    if (sizes[0] is None) == (sizes[1] is None):
+        raise StateStoreError("stored order has not exactly one of qty or notional")
+    return sizes
+
+
 def _decode_order(row: tuple[object, ...]) -> RebalanceOrderRecord:
-    (
-        cid,
-        strategy,
-        day,
-        symbol,
-        side,
-        qty,
-        notional,
-        fractional,
-        ref_price,
-        ref_source,
-        ref_as_of,
-        before,
-        status,
-        broker_id,
-        filled,
-        avg,
-        broker_updated,
-        created,
-        updated,
-        error,
-    ) = row
-    if status not in REBALANCE_STATUSES or side not in ("buy", "sell"):
-        raise StateStoreError("stored rebalance order has an unknown status or side")
-    if fractional not in (0, 1) or type(ref_price) is not float:
-        raise StateStoreError("stored rebalance order has malformed columns")
-    if avg is not None and type(avg) is not float:
-        raise StateStoreError("stored filled_avg_price is not a float")
+    """Strict decode (F-1257): a value the ledger cannot have written raises StateStoreError."""
+    if len(row) != 20:
+        raise StateStoreError("stored rebalance order has the wrong column count")
+    (cid, strategy, day, symbol, side, qty, notional, fractional, ref_price, ref_source) = row[:10]
+    (ref_as_of, before, status, broker_id, filled, avg, broker_ts, created, updated) = row[10:19]
+    error = row[19]
+    if fractional not in (0, 1) or type(fractional) is not int:
+        raise StateStoreError("stored fractional flag is not 0 or 1")
+    size_qty, size_notional = _stored_sizes(qty, notional)
     return RebalanceOrderRecord(
-        client_order_id=cast(str, cid),
-        strategy=cast(str, strategy),
-        rebalance_date=date.fromisoformat(cast(str, day)),
-        symbol=cast(str, symbol),
-        side=OrderSide(side),
-        qty=_parse_opt_decimal(qty, "qty"),
-        notional=_parse_opt_decimal(notional, "notional"),
+        client_order_id=_matching(cid, _CLIENT_ID, "stored client_order_id"),
+        strategy=_matching(strategy, _STRATEGY, "stored strategy"),
+        rebalance_date=_parse_date(day, "rebalance_date"),
+        symbol=_matching(symbol, _SYMBOL, "stored symbol"),
+        side=OrderSide(_choice(side, ("buy", "sell"), "side")),
+        qty=size_qty,
+        notional=size_notional,
         fractional=fractional == 1,
-        reference_price=ref_price,
-        reference_source=cast(str, ref_source),
+        reference_price=_stored_positive(ref_price, "reference_price"),
+        reference_source=_choice(ref_source, _REFERENCE_SOURCES, "reference_source"),
         reference_as_of=_parse_ts(ref_as_of, "reference_as_of"),
         position_qty_before=_parse_decimal(before, "position_qty_before"),
-        status=cast(RebalanceOrderStatus, status),
-        broker_order_id=cast("str | None", broker_id),
+        status=cast(RebalanceOrderStatus, _choice(status, REBALANCE_STATUSES, "status")),
+        broker_order_id=_opt_str(broker_id, "broker_order_id"),
         filled_qty=_parse_decimal(filled, "filled_qty"),
-        filled_avg_price=avg,
-        broker_updated_at=None
-        if broker_updated is None
-        else _parse_ts(broker_updated, "broker_updated_at"),
+        filled_avg_price=None if avg is None else _stored_positive(avg, "filled_avg_price"),
+        broker_updated_at=_parse_opt_ts(broker_ts, "broker_updated_at"),
         created_at=_parse_ts(created, "created_at"),
         updated_at=_parse_ts(updated, "updated_at"),
-        last_error=cast("str | None", error),
+        last_error=_opt_str(error, "last_error"),
     )
 
 
 def _decode_slippage(row: tuple[object, ...]) -> SlippageEntry:
-    values = list(row)
+    """Strict decode (F-1257): types, finiteness and enums are checked, never cast."""
+    if len(row) != 19:
+        raise StateStoreError("stored slippage row has the wrong column count")
+    intended_qty = _parse_opt_decimal(row[5], "intended_qty")
+    intended_notional = _parse_opt_decimal(row[6], "intended_notional")
+    if (intended_qty is None) == (intended_notional is None):
+        raise StateStoreError("stored slippage row has not exactly one intended size")
     return SlippageEntry(
-        client_order_id=cast(str, values[0]),
-        strategy=cast(str, values[1]),
-        rebalance_date=date.fromisoformat(cast(str, values[2])),
-        symbol=cast(str, values[3]),
-        side=OrderSide(cast(str, values[4])),
-        intended_qty=_parse_opt_decimal(values[5], "intended_qty"),
-        intended_notional=_parse_opt_decimal(values[6], "intended_notional"),
-        reference_price=cast(float, values[7]),
-        reference_source=cast(str, values[8]),
-        reference_as_of=_parse_ts(values[9], "reference_as_of"),
-        filled_qty=_parse_decimal(values[10], "filled_qty"),
-        fill_price=cast(float, values[11]),
-        slippage_bps=cast(float, values[12]),
-        final_status=cast(str, values[13]),
-        filled_at=_parse_ts(values[14], "filled_at"),
-        est_sec_fee=cast(float, values[15]),
-        est_taf_fee=cast(float, values[16]),
-        est_cat_fee=cast(float, values[17]),
-        fee_schedule=cast(str, values[18]),
+        client_order_id=_matching(row[0], _CLIENT_ID, "stored client_order_id"),
+        strategy=_matching(row[1], _STRATEGY, "stored strategy"),
+        rebalance_date=_parse_date(row[2], "rebalance_date"),
+        symbol=_matching(row[3], _SYMBOL, "stored symbol"),
+        side=OrderSide(_choice(row[4], ("buy", "sell"), "side")),
+        intended_qty=intended_qty,
+        intended_notional=intended_notional,
+        reference_price=_stored_positive(row[7], "reference_price"),
+        reference_source=_choice(row[8], _REFERENCE_SOURCES, "reference_source"),
+        reference_as_of=_parse_ts(row[9], "reference_as_of"),
+        filled_qty=_parse_decimal(row[10], "filled_qty"),
+        fill_price=_stored_positive(row[11], "fill_price"),
+        slippage_bps=_float(row[12], "slippage_bps"),
+        final_status=_choice(row[13], _SLIPPAGE_FINAL, "final_status"),
+        filled_at=_parse_ts(row[14], "filled_at"),
+        est_sec_fee=_stored_non_negative(row[15], "est_sec_fee"),
+        est_taf_fee=_stored_non_negative(row[16], "est_taf_fee"),
+        est_cat_fee=_stored_non_negative(row[17], "est_cat_fee"),
+        fee_schedule=_matching(row[18], re.compile(r".{1,500}", re.DOTALL), "stored fee_schedule"),
     )
 
 
@@ -807,6 +814,33 @@ def _configure(conn: sqlite3.Connection) -> None:
         raise StateStoreError("SQLite foreign key enforcement is unavailable")
 
 
+_REQUIRED_TABLES: Final = frozenset(
+    {"meta", "schema_version", "rebalance_orders", "rebalance_order_events", "slippage_log"}
+)
+_REQUIRED_TRIGGERS: Final = frozenset(
+    {
+        "rebalance_orders_no_delete",
+        "rebalance_order_events_no_update",
+        "rebalance_order_events_no_delete",
+        "slippage_log_no_update",
+        "slippage_log_no_delete",
+    }
+)
+
+
+def _check_schema_objects(conn: sqlite3.Connection, tables: set[str]) -> None:
+    """Refuse a ledger whose tables or append-only triggers were removed or added."""
+    if tables != _REQUIRED_TABLES:
+        raise StateStoreError(
+            f"rebalance ledger tables {sorted(tables)} != expected {sorted(_REQUIRED_TABLES)}"
+        )
+    triggers = {
+        row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+    }
+    if triggers != _REQUIRED_TRIGGERS:
+        raise StateStoreError("rebalance ledger append-only triggers are missing or altered")
+
+
 def _migrate(conn: sqlite3.Connection, stamp: str) -> str:
     """Create the schema in one transaction, or verify an existing ledger; return store_id."""
     try:
@@ -830,11 +864,12 @@ def _migrate(conn: sqlite3.Connection, stamp: str) -> str:
                 (LEDGER_SCHEMA_VERSION, stamp),
             )
         else:
-            if not {"meta", "schema_version", "rebalance_orders"} <= tables:
+            if "meta" not in tables or "schema_version" not in tables:
                 raise StateStoreError("existing file is not a SEMI-EDGE rebalance ledger")
             meta = dict(conn.execute("SELECT key, value FROM meta").fetchall())
             if meta.get("kind") != LEDGER_KIND:
                 raise StateStoreError("existing file is not a SEMI-EDGE rebalance ledger")
+            _check_schema_objects(conn, tables)  # F-1257: every table and append-only trigger
             versions = [row[0] for row in conn.execute("SELECT version FROM schema_version")]
             if versions != [LEDGER_SCHEMA_VERSION]:
                 raise StateStoreError(f"unsupported rebalance ledger schema versions {versions}")

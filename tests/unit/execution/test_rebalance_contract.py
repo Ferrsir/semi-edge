@@ -37,7 +37,7 @@ from semiedge.execution.rebalancer import (
 from semiedge.risk.types import OrderSide
 
 NS = rebalance_namespace("factor_etf_v1")
-CID = make_rebalance_client_order_id(NS, OrderSide.BUY, date(2026, 12, 31), "QUAL")
+CID = make_rebalance_client_order_id(NS, date(2026, 12, 31), "QUAL")
 
 
 # ------------------------------------------------------------------ client order ids
@@ -45,11 +45,15 @@ CID = make_rebalance_client_order_id(NS, OrderSide.BUY, date(2026, 12, 31), "QUA
 
 def test_rebalance_client_id_is_deterministic_and_within_48_characters() -> None:
     assert f"se1-{NS}-rb-20261231-QUAL-1" == CID
-    assert make_rebalance_client_order_id(NS, OrderSide.BUY, date(2026, 12, 31), "QUAL") == CID
-    longest = make_rebalance_client_order_id(
-        NS, OrderSide.SELL, date(2026, 12, 31), "ABCDEFGH.J", attempt=99
-    )
+    assert make_rebalance_client_order_id(NS, date(2026, 12, 31), "QUAL") == CID
+    longest = make_rebalance_client_order_id(NS, date(2026, 12, 31), "ABCDEFGH.J", attempt=99)
     assert len(longest) <= MAX_LENGTH == 48
+
+
+def test_rebalance_client_id_carries_no_side() -> None:
+    """F-1252: one id per (strategy, date, symbol), so a side flip still hits the duplicate."""
+    assert "-rs-" not in CID
+    assert parse_rebalance_client_order_id(f"se1-{NS}-rs-20261231-QUAL-1") is None
 
 
 def test_rebalance_namespace_is_per_strategy_and_independent_of_local_state() -> None:
@@ -63,15 +67,8 @@ def test_rebalance_namespace_is_per_strategy_and_independent_of_local_state() ->
 def test_rebalance_ids_round_trip_and_stay_foreign_to_the_engine_parser() -> None:
     parsed = parse_rebalance_client_order_id(CID)
     assert parsed is not None
-    assert (
-        parsed.namespace,
-        parsed.side,
-        parsed.rebalance_date,
-        parsed.symbol,
-        parsed.attempt,
-    ) == (
+    assert (parsed.namespace, parsed.rebalance_date, parsed.symbol, parsed.attempt) == (
         NS,
-        OrderSide.BUY,
         date(2026, 12, 31),
         "QUAL",
         1,
@@ -100,11 +97,11 @@ def test_non_canonical_rebalance_ids_do_not_parse(value: object) -> None:
 @pytest.mark.parametrize(
     ("args", "match"),
     [
-        (("ABCDEFGH", OrderSide.BUY, date(2026, 1, 2), "QUAL", 1), "namespace"),
-        ((NS, "buy", date(2026, 1, 2), "QUAL", 1), "side"),
-        ((NS, OrderSide.BUY, datetime(2026, 1, 2, tzinfo=UTC), "QUAL", 1), "date"),
-        ((NS, OrderSide.BUY, date(2026, 1, 2), "QUAL1234567", 1), "symbol"),
-        ((NS, OrderSide.BUY, date(2026, 1, 2), "QUAL", 100), "attempt"),
+        (("ABCDEFGH", date(2026, 1, 2), "QUAL", 1), "namespace"),
+        ((NS, datetime(2026, 1, 2, tzinfo=UTC), "QUAL", 1), "date"),
+        ((NS, "2026-01-02", "QUAL", 1), "date"),
+        ((NS, date(2026, 1, 2), "QUAL1234567", 1), "symbol"),
+        ((NS, date(2026, 1, 2), "QUAL", 100), "attempt"),
     ],
 )
 def test_rebalance_client_id_inputs_are_strict(args: tuple[object, ...], match: str) -> None:
@@ -365,7 +362,13 @@ def test_quotes_are_validated() -> None:
 
 
 def test_retry_policy_is_bounded() -> None:
-    for bad in ({"max_attempts": 0}, {"max_attempts": 11}, {"max_delay_seconds": 61.0}):
+    for bad in (
+        {"max_attempts": 0},
+        {"max_attempts": 11},
+        {"max_delay_seconds": 61.0},
+        {"max_delay_seconds": -5.0},  # F-1256: sleep(-5.0) was accepted
+        {"base_delay_seconds": -1.0},
+    ):
         with pytest.raises(ValueError, match=r".+"):
             RetryPolicy(**bad)  # type: ignore[arg-type]
 
