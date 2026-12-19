@@ -20,6 +20,8 @@ from semiedge.risk.types import EntryProposal, Halt, HaltKind, PortfolioView, Po
 from semiedge.safety.modes import TradingMode
 from semiedge.strategy.core_exposure import SYMBOLS, VERSION, daily_features, signal
 
+FILL_CLOCKS = frozenset({"open", "intrabar", "close"})
+
 
 @dataclass
 class Position:
@@ -80,71 +82,96 @@ class BaselineReplay:
     def price(self, value: float, *, sell: bool = False) -> float:
         return value * (1 + (-1 if sell else 1) * self.costs.slippage_bps / 10_000)
 
-    def sell(self, symbol: str, day: date, raw_price: float, reason: str) -> None:
+    def sell(self, symbol: str, day: date, raw_price: float, reason: str, *, clock: str) -> None:
+        """Every fill names when it became knowable: the open, inside the bar, or the close."""
+        if clock not in FILL_CLOCKS:
+            raise ValueError(f"unknown fill clock {clock!r} for {symbol} {reason}")
         p = self.positions.pop(symbol)
         price = self.price(raw_price, sell=True)
         notional, fee = fill_cost(price, p.qty, self.costs, sell=True, context=symbol)
         self.cash += notional - fee
-        self.event(day, symbol, reason, side="sell", qty=p.qty, price=price, fee=fee)
+        self.event(day, symbol, reason, side="sell", qty=p.qty, price=price, fee=fee, clock=clock)
 
     def protect(self, symbol: str, day: date, row: pd.Series[float], *, gap: bool) -> None:
+        """``gap=True`` reads only the open; ``gap=False`` reads the bar's low/high (#281)."""
         p = self.positions[symbol]
-        if gap and (row["open"] <= p.stop or row["open"] >= p.target):
-            self.sell(
-                symbol,
-                day,
-                float(row["open"]),
-                "stop_gap" if row["open"] <= p.stop else "target_gap",
-            )
-        elif row["low"] <= p.stop:
-            self.sell(symbol, day, p.stop, "stop")
-        elif row["high"] >= p.target:
-            self.sell(symbol, day, p.target, "target")
+        opened = float(row["open"])
+        if gap:
+            if opened <= p.stop:
+                self.sell(symbol, day, opened, "stop_gap", clock="open")
+            elif opened >= p.target:
+                self.sell(symbol, day, opened, "target_gap", clock="open")
+            return
+        low, high = float(row["low"]), float(row["high"])
+        if not (math.isfinite(low) and math.isfinite(high)):
+            raise ValueError(f"intrabar protection needs a complete bar for {symbol} at {day}")
+        if low <= p.stop:  # stop first on a daily-bar tie
+            self.sell(symbol, day, p.stop, "stop", clock="intrabar")
+        elif high >= p.target:
+            self.sell(symbol, day, p.target, "target", clock="intrabar")
 
     def open_session(self, day: date, rows: dict[str, pd.Series[float]]) -> None:
+        """Open-clock exits, then entries at the open, then the intrabar pass (#281).
+
+        Entries see only cash and positions known at the open; a stop or target that trades
+        later in the session can neither fund nor block them.
+        """
+        intrabar: list[str] = []
         for symbol in tuple(self.positions):
             position, row = self.positions[symbol], rows[symbol]
             if not math.isfinite(float(row["open"])):
                 self.event(day, symbol, "held_bar_missing")
             elif position.exit_intent:
-                self.sell(symbol, day, float(row["open"]), position.exit_intent)
+                self.sell(symbol, day, float(row["open"]), position.exit_intent, clock="open")
             else:
                 self.protect(symbol, day, row, gap=True)
+                if symbol in self.positions:
+                    intrabar.append(symbol)
         for entry in self.entries:
-            p, row, qty = entry.proposal, rows[entry.proposal.symbol], entry.qty
-            if not math.isfinite(float(row["open"])):
-                self.event(day, p.symbol, "entry_no_bar")
-                continue
-            price = self.price(float(row["open"]))
-            if price > entry.limit:
-                self.event(
-                    day, p.symbol, "entry_over_risk_cap", qty=qty, price=price, limit=entry.limit
-                )
-                continue
-            notional, fee = fill_cost(price, qty, self.costs, sell=False, context=p.symbol)
-            if notional + fee > self.cash:
-                self.event(day, p.symbol, "entry_insufficient_cash")
-                continue
-            self.cash -= notional + fee
-            held = Position(qty, price, p.stop, p.target, price, day)
-            self.positions[p.symbol] = held
-            self.event(
-                day,
-                p.symbol,
-                "entry",
-                side="buy",
-                qty=qty,
-                price=price,
-                fee=fee,
-                limit=entry.limit,
-                budget=entry.budget,
-                stop=p.stop,
-            )
-            if price <= p.stop or price >= p.target:
-                held.exit_intent = "entry_through_level"  # sold at a later open, never this bar
-            else:
-                self.protect(p.symbol, day, row, gap=False)
+            if self.fill_entry(day, entry, rows):
+                intrabar.append(entry.proposal.symbol)
         self.entries = []
+        for symbol in intrabar:
+            self.protect(symbol, day, rows[symbol], gap=False)
+
+    def fill_entry(self, day: date, entry: Entry, rows: dict[str, pd.Series[float]]) -> bool:
+        """Fill one limit-on-open entry from open-clock state; True if it needs intrabar OCO."""
+        p, row, qty = entry.proposal, rows[entry.proposal.symbol], entry.qty
+        if p.symbol in self.positions:
+            raise ValueError(f"pending entry for already-held {p.symbol} at {day}")
+        if not math.isfinite(float(row["open"])):
+            self.event(day, p.symbol, "entry_no_bar")
+            return False
+        price = self.price(float(row["open"]))
+        if price > entry.limit:
+            self.event(
+                day, p.symbol, "entry_over_risk_cap", qty=qty, price=price, limit=entry.limit
+            )
+            return False
+        notional, fee = fill_cost(price, qty, self.costs, sell=False, context=p.symbol)
+        if notional + fee > self.cash:
+            self.event(day, p.symbol, "entry_insufficient_cash")
+            return False
+        self.cash -= notional + fee
+        held = Position(qty, price, p.stop, p.target, price, day)
+        self.positions[p.symbol] = held
+        self.event(
+            day,
+            p.symbol,
+            "entry",
+            side="buy",
+            qty=qty,
+            price=price,
+            fee=fee,
+            clock="open",
+            limit=entry.limit,
+            budget=entry.budget,
+            stop=p.stop,
+        )
+        if price <= p.stop or price >= p.target:
+            held.exit_intent = "entry_through_level"  # sold at a later open, never this bar
+            return False
+        return True
 
     def close_session(self, day: date, rows: dict[str, pd.Series[float]], *, decide: bool) -> None:
         for symbol, position in self.positions.items():

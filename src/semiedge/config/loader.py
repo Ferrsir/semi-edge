@@ -27,6 +27,7 @@ RISK_FILE = "risk.yaml"
 APP_FILE = "app.yaml"
 STRATEGY_FILE = "strategies/momentum_v1.yaml"
 EARNINGS_FILE = "earnings.yaml"
+OVERLAY_FILE = "overlay.yaml"
 
 
 class ConfigError(ValueError):
@@ -68,6 +69,33 @@ def read_strict_yaml(path: Path) -> dict[str, Any]:
     return _read_yaml(path)
 
 
+def resolve_config_file(config_dir: Path, relative: str) -> Path:
+    """Path of ``relative`` in ``config_dir``, or in its declared base for an overlay directory.
+
+    A directory is an *overlay* only if it holds an ``overlay.yaml`` of exactly ``{base: <path>}``
+    (#283). Files the overlay itself contains always win; a file it lacks is taken from the base
+    directory, which must exist and must not itself be an overlay (no chains). A directory without
+    the marker is never resolved elsewhere, so a missing file stays a fail-closed error and risk
+    files can never be picked up from an unintended directory.
+    """
+    own = config_dir / relative
+    marker = config_dir / OVERLAY_FILE
+    if own.is_file() or not marker.is_file():
+        return own
+    declared = _read_yaml(marker)
+    base_name = declared.get("base")
+    if set(declared) != {"base"} or not isinstance(base_name, str) or not base_name:
+        raise ConfigError(f"{marker}: must contain exactly one key, base")
+    base = (config_dir / base_name).resolve()
+    if not base.is_dir() or base == config_dir.resolve() or (base / OVERLAY_FILE).exists():
+        raise ConfigError(f"{marker}: base must be an existing non-overlay directory")
+    return base / relative
+
+
+def _read_config(config_dir: Path, relative: str) -> dict[str, Any]:
+    return _read_yaml(resolve_config_file(config_dir, relative))
+
+
 _PROFILE = re.compile(r"[a-z0-9][a-z0-9_]{0,31}")
 
 
@@ -83,7 +111,7 @@ def load_risk_profile(config_dir: Path, profile: str | None) -> RiskLimits:
         name = f"risk_{profile}.yaml"
     else:
         raise ConfigError("risk profile names are lower-case letters, digits and underscores")
-    path = config_dir / name
+    path = resolve_config_file(config_dir, name)
     if not path.is_file():
         raise ConfigError(f"risk profile file {name} does not exist")
     try:
@@ -101,7 +129,7 @@ def load_app_config(config_dir: Path) -> AppConfig:
     falls back to defaults for a file that exists but is invalid.
     """
     try:
-        app = _read_yaml(config_dir / APP_FILE)
+        app = _read_config(config_dir, APP_FILE)
         unknown = set(app) - {"data", "scanner"}
         if unknown:
             raise ConfigError(f"{APP_FILE}: unknown sections {sorted(unknown)}")
@@ -109,9 +137,9 @@ def load_app_config(config_dir: Path) -> AppConfig:
         if missing:
             raise ConfigError(f"{APP_FILE}: missing sections {sorted(missing)}")
         return AppConfig(
-            universe=UniverseConfig.model_validate(_read_yaml(config_dir / UNIVERSE_FILE)),
-            strategy=MomentumV1Params.model_validate(_read_yaml(config_dir / STRATEGY_FILE)),
-            risk=RiskLimits.model_validate(_read_yaml(config_dir / RISK_FILE)),
+            universe=UniverseConfig.model_validate(_read_config(config_dir, UNIVERSE_FILE)),
+            strategy=MomentumV1Params.model_validate(_read_config(config_dir, STRATEGY_FILE)),
+            risk=RiskLimits.model_validate(_read_config(config_dir, RISK_FILE)),
             data=DataConfig.model_validate(app["data"]),
             scanner=ScannerConfig.model_validate(app["scanner"]),
         )
@@ -130,7 +158,7 @@ def config_fingerprint(config: AppConfig) -> str:
 def load_backtest_settings(config_dir: Path) -> BacktestSettings:
     """Load the required, strictly validated backtest configuration."""
     try:
-        return BacktestSettings.model_validate(_read_yaml(config_dir / "backtest.yaml"))
+        return BacktestSettings.model_validate(_read_config(config_dir, "backtest.yaml"))
     except (ValueError, yaml.YAMLError, OSError) as exc:
         raise ConfigError(str(exc)) from exc
 
@@ -149,7 +177,7 @@ def run_fingerprint(app: AppConfig, *extra: BaseModel) -> str:
 def load_earnings_settings(config_dir: Path) -> EarningsSettings:
     """Load the required, strictly validated earnings-calendar configuration (#20)."""
     try:
-        return EarningsSettings.model_validate(_read_yaml(config_dir / EARNINGS_FILE))
+        return EarningsSettings.model_validate(_read_config(config_dir, EARNINGS_FILE))
     except ConfigError:
         raise
     except (ValueError, yaml.YAMLError, OSError) as exc:

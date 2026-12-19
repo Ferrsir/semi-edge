@@ -1108,6 +1108,37 @@ are an audit-trace improvement; current engine/manifest/artifact content binding
 is accepted for coverage. The review's D1 empty-diff proof request is closed by
 literal base/run/final SHA, pathspec, zero diff and exit-code evidence on PR277.
 
+## Baseline replay intrabar lookahead (#281), 2026-12-19
+
+Claude, synthetic bars only. No real-data rerun, strategy parameter, risk ceiling or
+safety guard changed. Spec `core_exposure_v1.md` (order of work: exits and protection
+before entries at the open) and the daily engine (`engine.py` `open_session`: gap-only
+at the open, entries, then the intrabar pass) already define the intended order;
+`BaselineReplay` diverged from both.
+
+- F-1190 (P1, FIXED): `BaselineReplay.open_session()` called `protect(gap=True)` before
+  the entry loop, and `protect()` fell through to the low/high checks even when `gap`
+  was set. A held position stopped or targeted later in session `t` was sold and its
+  proceeds credited before 09:30 entries checked cash and held positions. Regression
+  `test_held_intrabar_stop_cannot_fund_an_entry_at_the_same_open` fails on `4986131`
+  (the QQQ entry fills on cash from a later SPY stop) and passes now. The open pass
+  reads only the open; surviving held positions and new entries get the intrabar pass
+  after the entry loop. Inherited unchanged by `peer_native_replay._NativeAccount` and
+  `peer_native_accounts.etf_curve`.
+- F-1191 (P2, FIXED): baseline fills carried no causal clock; `_NativeAccount` guessed
+  it from the reason string. `BaselineReplay.sell()` now requires `clock` in
+  `{"open", "intrabar", "close"}` (keyword-only, unknown values refused) and every buy
+  records `"open"`. `_NativeAccount` refuses a fill without a valid clock instead of
+  deriving one; `time_exit` passes `"close"`. Native clock values are unchanged.
+- F-1192 (P3, FIXED): the intrabar check compared non-finite low/high with `<=`/`>=`,
+  so a partial bar silently skipped protection; it now raises. A pending entry for an
+  already-held symbol would have overwritten the position; it now raises. Neither path
+  is reachable from the frozen signal rules, so neither changes outcomes.
+
+The frozen result in `docs/results/core_exposure_v1.md` was produced by the pre-fix
+engine. It is kept unchanged with a note; the owner reruns it on the identified local
+snapshot (command in that file).
+
 ## F-1116 / F-1117 corrections and F-1180 (#229), 2026-12-19 (Claude)
 
 Written against `main` `4986131`; Codex's closed PR #231 was read for context only, not reused.

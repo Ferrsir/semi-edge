@@ -1,0 +1,85 @@
+ticker,subsector,form_type,include_v1,notes
+NVDA,AI/Compute,10-K/10-Q,yes,CIK 0001045810; US-GAAP (DE); U16/U80 core.
+AMD,AI/Compute,10-K/10-Q,yes,CIK 0000002488; US-GAAP (DE); U16/U80 core.
+INTC,AI/Compute,10-K/10-Q,yes,CIK 0000050863; US-GAAP (DE); Altera 51% sold Sep 2025; US govt 9.9% stake Aug 2025 (diluted Aug 2026 after $20B offering); balance-sheet step-change.
+AVGO,Custom/Net,10-K/10-Q,yes,CIK 0001730168; US-GAAP (DE); U16/U80 core; post-VMware goodwill heavy.
+MRVL,Custom/Net,10-K/10-Q,yes,CIK 0001835632; US-GAAP (DE); added S&P 500 Jun 2026; closed Celestial AI ($3.25B) & XConn ($540M) Feb 2026.
+ALAB,Custom/Net,10-K/10-Q,yes,CIK 0001736297; US-GAAP (DE); PCIe/CXL/retimer AI connectivity; short post-IPO history (Mar 2024).
+CRDO,Custom/Net,10-K/10-Q,yes,"CIK 0001807794; Cayman-inc domestic filer (pure us-gaap, USD, 10-K 2026-06-15, 10-Q 2026-12-02); AEC/SerDes."
+LSCC,Custom/Net,10-K/10-Q,yes,CIK 0000855658; US-GAAP (DE); low-power FPGA.
+MU,Memory/Storage,10-K/10-Q,yes,CIK 0000723125; US-GAAP (DE); DRAM/HBM/NAND; U16/U80 core.
+SNDK,Memory/Storage,10-K/10-Q,yes,CIK 0002023554; US-GAAP (DE); NAND flash spun off from WDC 2025-02-24; short standalone filing history.
+WDC,Memory/Storage,10-K/10-Q,yes,CIK 0000106040; US-GAAP (DE); pure-play HDD post-SNDK spin-off 2025-02-24 (YoY GP/A discontinuity).
+STX,Memory/Storage,10-K/10-Q,yes,"CIK 0001137789; US-GAAP (Ireland parent, pure us-gaap 10-K/10-Q); HDD."
+P,Memory/Storage,10-K/10-Q,yes,"CIK 0001474432; US-GAAP (DE); ex-PSTG (Everpure rebrand Feb 2026, ticker PSTG->P 2026-04-17); added S&P 500 2026-09-21."
+NTAP,Memory/Storage,10-K/10-Q,yes,CIK 0001002047; US-GAAP (DE); enterprise storage/flash systems.
+AMAT,WFE/Test/Metrology,10-K/10-Q,yes,CIK 0000006951; US-GAAP (DE); U16/U80 core.
+LRCX,WFE/Test/Metrology,10-K/10-Q,yes,CIK 0000707549; US-GAAP (DE); U16/U80 core.
+KLAC,WFE/Test/Metrology,10-K/10-Q,yes,CIK 0000319201; US-GAAP (DE); 10-for-1 split effective 2026-06-11 (split-adjusted 2026-06-12).
+TER,WFE/Test/Metrology,10-K/10-Q,yes,CIK 0000097210; US-GAAP (MA); ATE/test.
+ONTO,WFE/Test/Metrology,10-K/10-Q,yes,CIK 0000704532; US-GAAP (DE); process control/metrology.
+KEYS,WFE/Test/Metrology,10-K/10-Q,yes,CIK 0001601046; US-GAAP (DE); electronic design & test instrumentation (SIC 3823); bonus verified addition.
+MKSI,WFE/Test/Metrology,10-K/10-Q,yes,CIK 0001049502; US-GAAP (MA); semi subsystems & process control.
+ACLS,WFE/Test/Metrology,10-K/10-Q,yes,CIK 0001113232; US-GAAP (DE); ion implant; acquirer in pending VECO merger (expected late Q1 2027).
+KLIC,WFE/Test/Metrology,10-K/10-Q,yes,CIK 0000056978; US-GAAP (PA); packaging/wire-bond equipment.
+FORM,WFE/Test/Metrology,10-K/10-Q,yes,CIK 0001039399; US-GAAP (DE); probe cards / test.
+AEIS,WFE/Test/Metrology,10-K/10-Q,yes,CIK 0000927003; US-GAAP (DE); semi power-conversion subsystems.
+UCTT,WFE/Test/Metrology,10-K/10-Q,yes,CIK 0001275014; US-GAAP (DE); WFE gas/fluid subsystems.
+ICHR,WFE/Test/Metrology,10-K/10-Q,yes,"CIK 0001652535; Cayman-inc domestic filer (pure us-gaap, USD, 10-K/10-Q); WFE fluid delivery."
+COHU,WFE/Test/Metrology,10-K/10-Q,yes,CIK 0000021535; US-GAAP (DE); test handlers/interface; verify ADDV liquidity gate.
+AEHR,WFE/Test/Metrology,10-K/10-Q,conditional,CIK 0001040470; US-GAAP (CA); SiC/AI burn-in test; smaller market cap/ADDV — verify liquidity gate.
+VECO,WFE/Test/Metrology,10-K/10-Q,no,"CIK 0000103145; Pending acquisition by ACLS (announced 2025-09-30, DEFM14A 2025-12-31, expected close late Q1 2027); exclude merger-arb target."
+SNPS,EDA,10-K/10-Q,yes,CIK 0000883241; US-GAAP (DE); closed $35B ANSS acquisition 2025-07-17 (goodwill/assets step-up in FY25-FY26).
+CDNS,EDA,10-K/10-Q,yes,CIK 0000813672; US-GAAP (DE); U16/U80 core.
+TXN,Analog/RF/MCU,10-K/10-Q,yes,CIK 0000097476; US-GAAP (DE); pending $7.5B all-cash SLAB acquisition (expected H1 2027).
+ADI,Analog/RF/MCU,10-K/10-Q,yes,CIK 0000006281; US-GAAP (MA); analog/mixed-signal.
+NXPI,Analog/RF/MCU,10-K/10-Q,yes,"CIK 0001413447; Netherlands-inc domestic filer (pure us-gaap, USD, 10-K/10-Q since 2019; last 20-F 2019-03-01)."
+QCOM,Analog/RF/MCU,10-K/10-Q,yes,CIK 0000804328; US-GAAP (DE); SoC/RF/modem.
+MCHP,Analog/RF/MCU,10-K/10-Q,yes,CIK 0000827054; US-GAAP (DE); MCU/analog.
+ON,Analog/RF/MCU,10-K/10-Q,yes,CIK 0001097864; US-GAAP (DE); power/analog/SiC; pending $5.7B cash SYNA acquisition (expected mid-2027).
+MPWR,Analog/RF/MCU,10-K/10-Q,yes,CIK 0001280452; US-GAAP (DE); power management ICs.
+SWKS,Analog/RF/MCU,10-K/10-Q,yes,CIK 0000004127; US-GAAP (DE); absorbed QRVO 2026-10-05 ($32.50 + 0.960 SWKS/sh); asset-base discontinuity.
+MTSI,Analog/RF/MCU,10-K/10-Q,yes,CIK 0001493594; US-GAAP (DE); RF/optical/analog.
+RMBS,Analog/RF/MCU,10-K/10-Q,yes,CIK 0000917273; US-GAAP (DE); memory interface chips & IP.
+CRUS,Analog/RF/MCU,10-K/10-Q,yes,CIK 0000772406; US-GAAP (DE); audio/mixed-signal.
+ALGM,Analog/RF/MCU,10-K/10-Q,yes,"CIK 0000866291; US-GAAP (USD, 10-K/10-Q); sensors/power ICs; onsemi bid withdrawn Apr 2025."
+SITM,Analog/RF/MCU,10-K/10-Q,yes,"CIK 0001451809; US-GAAP (USD, 10-K/10-Q); MEMS timing; closed $1.5B Renesas Timing acq 2026-07-01."
+DIOD,Analog/RF/MCU,10-K/10-Q,yes,CIK 0000029002; US-GAAP (DE); discrete/analog; closed ElevATE Semi acq Aug 2026.
+SMTC,Analog/RF/MCU,10-K/10-Q,yes,CIK 0000088941; US-GAAP (DE); analog/optical/IoT (distinct from private SMTC Corp EMS).
+AMBA,Analog/RF/MCU,10-K/10-Q,yes,"CIK 0001280263; Cayman-inc domestic filer (pure us-gaap, USD, 10-K/10-Q); edge AI vision SoC."
+MXL,Analog/RF/MCU,10-K/10-Q,conditional,"CIK 0001288469; US-GAAP (USD, 10-K/10-Q); broadband/PAM4 DSP; small-cap liquidity check & SIMO litigation tail."
+SLAB,Analog/RF/MCU,10-K/10-Q,no,"CIK 0001038074; Pending $7.5B all-cash TXN acquisition ($231/sh, announced 2026-02-04, DEFM14A 2026-03-27, expected H1 2027)."
+SYNA,Analog/RF/MCU,10-K/10-Q,no,"CIK 0000817720; Pending $5.7B all-cash ON acquisition (amended Oct 2026, DEFM14A 2026-10-19, expected mid-2027)."
+POWI,Power/SiC,10-K/10-Q,yes,CIK 0000833640; US-GAAP (CA); high-voltage power conversion ICs.
+LFUS,Power/SiC,10-K/10-Q,yes,CIK 0000889331; US-GAAP (DE); circuit protection / power semis.
+VSH,Power/SiC,10-K/10-Q,yes,CIK 0000103730; US-GAAP (DE); discrete semis & passives.
+VICR,Power/SiC,10-K/10-Q,yes,CIK 0000751978; US-GAAP (DE); modular power / AI rack power delivery; S&P 400.
+AOSL,Power/SiC,10-K/10-Q,conditional,"CIK 0001387467; Bermuda-inc domestic filer (pure us-gaap, USD, 10-K/10-Q); small-cap liquidity check."
+NVTS,Power/SiC,10-K/10-Q,conditional,CIK 0001821769; US-GAAP (DE); GaN/SiC power; small-cap / ATM dilution / volatile.
+WOLF,Power/SiC,10-K/10-Q,conditional,"CIK 0000895419; US-GAAP (DE); Ch.11 2025-06-30, emerged 2025-09-29 (old equity cancelled via 25-NSE, fresh-start accounting); break pre/post 2025-09-29."
+AMKR,OSAT/Materials,10-K/10-Q,yes,CIK 0001047127; US-GAAP (DE); US-domiciled OSAT.
+ENTG,OSAT/Materials,10-K/10-Q,yes,CIK 0001101302; US-GAAP (DE); semi specialty materials/filtration.
+PLAB,OSAT/Materials,10-K/10-Q,yes,CIK 0000810136; US-GAAP (CT); photomasks (bonus verified addition; verify ADDV liquidity gate).
+ANET,Optical/Networking,10-K/10-Q,yes,CIK 0001596532; US-GAAP (DE); AI Ethernet switching; U16/U80 core.
+CSCO,Optical/Networking,10-K/10-Q,yes,CIK 0000858877; US-GAAP (DE); enterprise/AI networking.
+FFIV,Optical/Networking,10-K/10-Q,yes,CIK 0001048695; US-GAAP (WA); ADC/security networking.
+CIEN,Optical/Networking,10-K/10-Q,yes,CIK 0000936395; US-GAAP (DE); optical networking.
+COHR,Optical/Networking,10-K/10-Q,yes,CIK 0000820318; US-GAAP (PA); optical transceivers/lasers/SiC.
+LITE,Optical/Networking,10-K/10-Q,yes,CIK 0001633978; US-GAAP (DE); optical components/EMLs.
+AAOI,Optical/Networking,10-K/10-Q,conditional,CIK 0001158114; US-GAAP (DE); optical transceivers; smaller cap/high-beta/ATM offerings — verify liquidity gate.
+DELL,AI Infra/EMS,10-K/10-Q,yes,CIK 0001571996; US-GAAP (DE); AI servers/storage.
+HPE,AI Infra/EMS,10-K/10-Q,yes,CIK 0001645590; US-GAAP (DE); AI servers/networking.
+SMCI,AI Infra/EMS,10-K/10-Q,yes,CIK 0001375365; US-GAAP (CA); Nasdaq compliant since 2025-02-25; FY25/FY26 10-Ks current (adverse ICFR history flag).
+VRT,AI Infra/EMS,10-K/10-Q,yes,CIK 0001674101; US-GAAP (DE); data-center power & liquid cooling.
+APH,AI Infra/EMS,10-K/10-Q,yes,CIK 0000820313; US-GAAP (DE); high-speed connectors/interconnects.
+TEL,AI Infra/EMS,10-K/10-Q,yes,"CIK 0001385157; Ireland-inc domestic filer (pure us-gaap, USD, 10-K/10-Q); connectors."
+GLW,AI Infra/EMS,10-K/10-Q,yes,CIK 0000024741; US-GAAP (NY); optical fiber/glass.
+CLS,AI Infra/EMS,10-K/10-Q,yes,CIK 0001030894; Canada-inc domestic filer (10-K/10-Q since FY24; hybrid ifrs-full+us-gaap — filter us-gaap only; short ~2-3y us-gaap history).
+FN,AI Infra/EMS,10-K/10-Q,yes,"CIK 0001408710; Cayman-inc domestic filer (pure us-gaap, USD, 10-K/10-Q); optical/AI manufacturing."
+JBL,AI Infra/EMS,10-K/10-Q,yes,CIK 0000898293; US-GAAP (DE); EMS/data-center.
+FLEX,AI Infra/EMS,10-K/10-Q,yes,"CIK 0000866374; Singapore-inc domestic filer (pure us-gaap, USD, 10-K/10-Q); added S&P 500 Jun 2026."
+SANM,AI Infra/EMS,10-K/10-Q,yes,CIK 0000897723; US-GAAP (DE); EMS/rack-scale AI.
+MOD,AI Infra/EMS,10-K/10-Q,yes,CIK 0000067347; US-GAAP (WI); data-center thermal/cooling.
+NVT,AI Infra/EMS,10-K/10-Q,yes,"CIK 0001720635; Ireland-inc domestic filer (pure us-gaap, USD, 10-K/10-Q); electrical/liquid-cooling."
+PWR,AI Infra/EMS,10-K/10-Q,yes,CIK 0001050915; US-GAAP (DE); grid/data-center electrical EPC (SIC 1731).
+ETN,AI Infra/EMS,10-K/10-Q,yes,"CIK 0001551182; Ireland-inc domestic filer (pure us-gaap, USD, 10-K/10-Q); data-center power mgmt (from U60H)."

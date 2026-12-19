@@ -1,0 +1,61 @@
+ticker,category,reason,verified_date
+QRVO,delisted_acquired,"CIK 0001604778; Acquired by SWKS 2026-10-05 ($32.50 cash + 0.960 SWKS/sh); Form 25-NSE 2026-10-05, 15-12G 2026-10-15; was in U80.",2026-12-19
+ANSS,delisted_acquired,"CIK 0001013462; Acquired by SNPS 2025-07-17 ($199.91 cash + 0.3399 SNPS/sh); Form 25-NSE 2025-07-17, 15-12G 2025-07-29.",2026-12-19
+CFLT,delisted_acquired,"CIK 0001699838; Acquired by IBM 2026-03-17 ($31/sh cash, $11B EV); Form 25-NSE 2026-03-17, 15-12G 2026-03-27; was in Y60.",2026-12-19
+EA,delisted_acquired,"CIK 0000712515; Take-private closed 2026-08-04 ($55B PIF/Silver Lake/Affinity consortium); Form 25-NSE 2026-08-04, 15-12G 2026-08-14; was in Y60.",2026-12-19
+ROKU,delisted_acquired,"CIK 0001428439; Acquired by Fox Corp 2026-11-06 ($95.30 + 0.9799 FOXA/sh, $22B); Form 25-NSE 2026-11-06, 15-12G 2026-11-16; was in Y60.",2026-12-19
+PSTG,ticker_renamed,CIK 0001474432; Rebranded Pure Storage -> Everpure Feb 2026; NYSE ticker changed PSTG -> P effective 2026-04-17 (same CIK 0001474432); replace PSTG with P.,2026-12-19
+SLAB,pending_ma_target,"CIK 0001038074; Definitive TXN all-cash merger ($231/sh, $7.5B EV, announced 2026-02-04, DEFM14A 2026-03-27, shareholder approved 2026-04-30, exp close H1 2027); in SEMI_ADD.",2026-12-19
+SYNA,pending_ma_target,"CIK 0000817720; Definitive ON all-cash merger ($5.7B amended Oct 2026, DEFM14A 2026-10-19, shareholder approved Nov 2026, exp close mid-2027); in SEMI_ADD.",2026-12-19
+VECO,pending_ma_target,"CIK 0000103145; Definitive ACLS merger (announced 2025-09-30, DEFM14A 2025-12-31, exp close late Q1 2027); in SEMI_ADD.",2026-12-19
+BILL,pending_ma_target,"CIK 0001786352; Definitive TPG/Corpay all-cash take-private ($63.25/sh, ~$6B, announced 2026-11-19, PREM14A 2026-12-18, exp close H1 2027); in Y60.",2026-12-19
+NSC,pending_ma_target,"CIK 0000702165; Definitive UNP $85B merger ($88.82 cash + 1 UNP/sh, DEFM14A 2025-10-01, STB Docket FD 36873 review into 2027); in U60H.",2026-12-19
+SYY,cik_reorg_warning,CIK 0002134688; Reorganized 2026-12-16 (Jetro Restaurant Depot $21.6B + 91.5M sh acq); SEC ticker map moved to new CIK 0002134688 (0 historical 10-K/10-Q); bridge to legacy CIK 0000096021 (10-Q 2026-11-04) before including.,2026-12-19
+WOLF,fresh_start_ch11,"CIK 0000895419; Ch.11 filed 2025-06-30, emerged 2025-09-29 (old equity cancelled via 25-NSE 2025-09-29, fresh-start balance sheet); active NYSE 10-K/10-Q filer, exclude pre-2025-09-29 history from GP/A/price continuity.",2026-12-19
+TSM,foreign_20f_semi,"CIK 0001046179; 20-F/6-K FPI (Taiwan, ifrs-full=334, us-gaap=0, no 10-Q); price-only / v2 20-F adapter; was in U16/U80.",2026-12-19
+ASML,foreign_20f_semi,"CIK 0000937966; 20-F/6-K FPI (Netherlands, us-gaap=623 in EUR, 20-F only — no quarterly XBRL); was in U16/U80.",2026-12-19
+ARM,foreign_20f_semi,"CIK 0001973239; 20-F/6-K FPI (UK, us-gaap=290 in USD, furnishes 6-K XBRL but not 10-Q); was in U80.",2026-12-19
+GFS,foreign_20f_semi,"CIK 0001709048; 20-F/6-K FPI (Cayman Islands, ifrs-full=260, us-gaap=0, no 10-Q); was in U80.",2026-12-19
+STM,foreign_20f_semi,"CIK 0000932787; 20-F/6-K FPI (Netherlands, us-gaap=700 in USD, 20-F only — no quarterly XBRL); was in U80.",2026-12-19
+UMC,foreign_20f_semi,"CIK 0001033767; 20-F/6-K FPI (Taiwan, ifrs-full=352, us-gaap=0, no 10-Q); was in U80.",2026-12-19
+NVMI,foreign_20f_semi,"CIK 0001109345; 20-F/6-K FPI (Israel, us-gaap=330 in USD, furnishes 6-K XBRL but not 10-Q); was in U80.",2026-12-19
+ASX,foreign_20f_semi,"CIK 0001122411; 20-F/6-K FPI (Taiwan, ifrs-full=358, us-gaap=0, no 10-Q); in SEMI_ADD.",2026-12-19
+CAMT,foreign_20f_semi,"CIK 0001109138; 20-F/6-K FPI (Israel, us-gaap=477 in USD, furnishes 6-K XBRL but not 10-Q); in SEMI_ADD.",2026-12-19
+SIMO,foreign_20f_semi,"CIK 0001329394; 20-F/6-K FPI (Cayman Islands, us-gaap=359 TWD/USD, 20-F only — no quarterly XBRL); in SEMI_ADD.",2026-12-19
+TSEM,foreign_20f_semi,"CIK 0000928876; 20-F/6-K FPI (Israel, 20-F 2026-04-30, no 10-Q); bonus checked semi candidate.",2026-12-19
+IMOS,foreign_20f_semi,"CIK 0001123134; 20-F/6-K FPI (Taiwan, 20-F 2026-04-14, no 10-Q); bonus checked OSAT candidate.",2026-12-19
+HIMX,foreign_20f_semi,"CIK 0001342338; 20-F/6-K FPI (Cayman Islands, 20-F 2026-03-27, no 10-Q); bonus checked semi candidate.",2026-12-19
+SE,foreign_20f_other,CIK 0001703399; 20-F/6-K FPI (Cayman Islands / Singapore); no 10-Q; was in Y60.,2026-12-19
+BABA,foreign_20f_other,CIK 0001577552; 20-F/6-K FPI (Cayman/China); no 10-Q; was in Y60.,2026-12-19
+JD,foreign_20f_other,CIK 0001549802; 20-F/6-K FPI (Cayman/China); no 10-Q; was in Y60.,2026-12-19
+PDD,foreign_20f_other,CIK 0001737806; 20-F/6-K FPI (Cayman/Ireland/China); no 10-Q; was in Y60.,2026-12-19
+BIDU,foreign_20f_other,CIK 0001329099; 20-F/6-K FPI (Cayman/China); no 10-Q; was in Y60.,2026-12-19
+NIO,foreign_20f_other,CIK 0001736541; 20-F/6-K FPI (Cayman/China); no 10-Q; was in Y60.,2026-12-19
+SPOT,foreign_20f_other,CIK 0001639920; 20-F/6-K FPI (Luxembourg); no 10-Q; was in Y60.,2026-12-19
+JPM,financial_gpa_excl,CIK 0000019617; SIC 6021 National Commercial Bank; GP/A & Inventory meaningless; in X60.,2026-12-19
+BAC,financial_gpa_excl,CIK 0000070858; SIC 6021 National Commercial Bank; GP/A & Inventory meaningless; in X60.,2026-12-19
+C,financial_gpa_excl,CIK 0000831001; SIC 6021 National Commercial Bank; GP/A & Inventory meaningless; in X60.,2026-12-19
+WFC,financial_gpa_excl,CIK 0000072971; SIC 6021 National Commercial Bank; GP/A & Inventory meaningless; in X60.,2026-12-19
+GS,financial_gpa_excl,CIK 0000886982; SIC 6211 Security Broker-Dealer; GP/A & Inventory meaningless; in X60.,2026-12-19
+MS,financial_gpa_excl,CIK 0000895421; SIC 6211 Security Broker-Dealer; GP/A & Inventory meaningless; in X60.,2026-12-19
+BLK,financial_gpa_excl,CIK 0002012383; SIC 6211 Asset Manager/Broker; GP/A & Inventory meaningless; in X60.,2026-12-19
+SCHW,financial_gpa_excl,CIK 0000316709; SIC 6211 Broker-Dealer/Bank; GP/A & Inventory meaningless; in X60.,2026-12-19
+HOOD,financial_gpa_excl,CIK 0001783879; SIC 6211 Retail Broker-Dealer; GP/A & Inventory meaningless; in Y60.,2026-12-19
+AXP,financial_gpa_excl,CIK 0000004962; SIC 6199 Finance Services / Card Lender; GP/A & Inventory meaningless; in X60.,2026-12-19
+AFRM,financial_gpa_excl,CIK 0001820953; SIC 6141 Personal Credit / BNPL; GP/A & Inventory meaningless; in Y60.,2026-12-19
+SOFI,financial_gpa_excl,CIK 0001818874; SIC 6199 Digital Bank / Lending; GP/A & Inventory meaningless; in Y60.,2026-12-19
+UPST,financial_gpa_excl,CIK 0001647639; SIC 6199 Lending Platform; GP/A & Inventory meaningless; in Y60.,2026-12-19
+COIN,financial_gpa_excl,CIK 0001679788; SIC 6199 Crypto Exchange / Finance Services (GICS Financials); distorted Assets/custody; in Y60.,2026-12-19
+MSTR,financial_gpa_excl,CIK 0001050446; SIC 6199 Strategy Inc (BTC treasury vehicle); GP/A meaningless; in Y60.,2026-12-19
+TRV,financial_gpa_excl,CIK 0000086312; SIC 6331 P&C Insurer; GP/A & Inventory meaningless; in U60H.,2026-12-19
+UNH,financial_gpa_excl,CIK 0000731766; SIC 6324 Managed Care / Health Plan Insurer; loss-ratio/policy-reserve balance sheet; in X60.,2026-12-19
+CI,financial_gpa_excl,CIK 0001739940; SIC 6324 Managed Care / Health Plan Insurer; loss-ratio/policy-reserve balance sheet; in U60H.,2026-12-19
+HUM,financial_gpa_excl,CIK 0000049071; SIC 6324 Managed Care / Health Plan Insurer; loss-ratio/policy-reserve balance sheet; in U60H.,2026-12-19
+AMT,reit_gpa_excl,"CIK 0001053507; SIC 6798 REIT (Towers); use FFO/AFFO, not GP/A; in X60.",2026-12-19
+PLD,reit_gpa_excl,"CIK 0001045609; SIC 6798 REIT (Logistics); use FFO/AFFO, not GP/A; in X60.",2026-12-19
+SPG,reit_gpa_excl,"CIK 0001063761; SIC 6798 REIT (Retail); use FFO/AFFO, not GP/A; in X60.",2026-12-19
+PSA,reit_gpa_excl,"CIK 0001393311; SIC 6798 REIT (Self-Storage); use FFO/AFFO, not GP/A; in U60H.",2026-12-19
+O,reit_gpa_excl,"CIK 0000726728; SIC 6798 REIT (Net Lease); use FFO/AFFO, not GP/A; in U60H.",2026-12-19
+V,payment_gics_fin,"CIK 0001403161; SIC 7389 Business Services, GICS Financials (Payment Network); no inventory; exclude from GP/A ranker under GICS Financials rule; in X60.",2026-12-19
+MA,payment_gics_fin,"CIK 0001141391; SIC 7389 Business Services, GICS Financials (Payment Network); no inventory; exclude from GP/A ranker under GICS Financials rule; in X60.",2026-12-19
+PYPL,payment_gics_fin,"CIK 0001633917; SIC 7389 Business Services, GICS Financials (Payments/Credit); customer funds distort Total Assets; exclude from GP/A ranker; in Y60.",2026-12-19
