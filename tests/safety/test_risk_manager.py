@@ -576,9 +576,10 @@ def test_f063_property_with_pending_orders() -> None:
         rng = random.Random(10_000 + seed)
         proposals, portfolio = _random_case(rng)
         pending = tuple(
-            PendingOrderView(f"P{i}", rng.choice([OrderSide.BUY, OrderSide.SELL]),
-                             rng.randint(1, 30), rng.uniform(10, 300), rng.random() < 0.5)
+            PendingOrderView(f"P{i}", side, rng.randint(1, 30), rng.uniform(10, 300),
+                             side is OrderSide.BUY)  # F-1180: long-only, BUY <=> entry
             for i in range(rng.randint(0, 3))
+            for side in (rng.choice([OrderSide.BUY, OrderSide.SELL]),)
         )  # fmt: skip
         portfolio = replace(portfolio, pending_orders=pending)
         decisions = manager.evaluate_entries(proposals, portfolio)
@@ -594,3 +595,98 @@ def test_f063_property_with_pending_orders() -> None:
         entries = sum(1 for o in pending if o.is_entry)
         if approved:
             assert len(portfolio.positions) + entries + len(approved) <= limits.max_positions
+
+
+# ------------------------------------------------------------------ F-1116 / F-1180 (#229)
+# The shared frozen dataclasses do not validate in their constructors, so R02 is the boundary:
+# a pending order whose side, entry flag or symbol is malformed must not silently drop out of the
+# buy-notional reservation or the position-slot count.
+
+_BLOCKING_BUY = PendingOrderView("ZZZ", OrderSide.BUY, 1_000, 100.0, is_entry=True)
+
+
+def test_f1116_control_valid_pending_buy_reserves_all_cash() -> None:
+    decision = _one(_manager(), _proposal(), _portfolio(pending_orders=(_BLOCKING_BUY,)))
+    assert not decision.approved  # 1,000 x 100 pending uses all 100k of cash and exposure
+    assert _check(decision, "R02_inputs").passed
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"side": None},
+        {"side": "BUY"},
+        {"side": "buy"},  # equal to OrderSide.BUY by value, but not an OrderSide
+        {"side": 1},
+        {"is_entry": None},
+        {"is_entry": 1},
+        {"is_entry": "true"},
+        {"side": OrderSide.BUY, "is_entry": False},  # F-1180: long-only, every BUY is an entry
+        {"side": OrderSide.SELL, "is_entry": True},  # F-1180: an entry is never a SELL
+        {"symbol": None},  # F-1180: R08 could not match it against the proposal
+        {"symbol": ""},
+    ],
+)
+def test_f1116_malformed_pending_classification_is_invalid_input(
+    changes: dict[str, object],
+) -> None:
+    malformed = replace(_BLOCKING_BUY, **changes)  # type: ignore[arg-type]
+    decision = _one(_manager(), _proposal(), _portfolio(pending_orders=(malformed,)))
+    assert not decision.approved
+    assert decision.approved_shares == 0
+    assert "invalid_input" in decision.reasons
+    assert not _check(decision, "R02_inputs").passed
+    assert tuple(c.check_id for c in decision.checks) == CHECK_IDS
+
+
+def test_f1180_non_entry_buy_cannot_hide_a_position_slot() -> None:
+    limits = RiskLimits(max_positions=2)
+    held = (PositionView("BBB", 1, 100.0, 100.0),)
+    hidden = PendingOrderView("CCC", OrderSide.BUY, 1, 100.0, is_entry=False)
+    portfolio = _portfolio(positions=held, pending_orders=(hidden,))
+    decision = _one(_manager(limits), _proposal(), portfolio)
+    assert not decision.approved
+    assert "invalid_input" in decision.reasons
+
+
+def test_f1116_control_valid_pending_sell_still_passes_r02() -> None:
+    sell = PendingOrderView("BBB", OrderSide.SELL, 5, 100.0, is_entry=False)
+    decision = _one(_manager(), _proposal(), _portfolio(pending_orders=(sell,)))
+    assert decision.approved
+    assert decision.approved_shares == 50
+
+
+# ------------------------------------------------------------------ F-1226 / F-1227 (#294 review)
+
+
+def test_f1226_one_shot_pending_iterable_cannot_skip_validation() -> None:
+    """_Batch used to consume a generator, leaving R02 nothing to validate."""
+    malformed = replace(_BLOCKING_BUY, side=None)  # type: ignore[arg-type]
+    portfolio = _portfolio(pending_orders=(o for o in (malformed,)))
+    decision = _one(_manager(), _proposal(), portfolio)
+    assert not decision.approved
+    assert "invalid_input" in decision.reasons
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"pending_orders": [_BLOCKING_BUY]},
+        {"pending_orders": []},
+        {"positions": []},
+        {"positions": [PositionView("BBB", 1, 100.0, 100.0)]},
+    ],
+)
+def test_f1226_positions_and_pending_must_be_tuples(changes: dict[str, object]) -> None:
+    decision = _one(_manager(), _proposal(), _portfolio(**changes))
+    assert not decision.approved
+    assert "invalid_input" in decision.reasons
+    assert "must be a tuple" in _check(decision, "R02_inputs").detail
+
+
+@pytest.mark.parametrize("symbol", [" ZZZ", "ZZZ ", "   ", "\tZZZ"])
+def test_f1227_pending_symbol_must_be_stripped_and_non_blank(symbol: str) -> None:
+    malformed = replace(_BLOCKING_BUY, symbol=symbol)
+    decision = _one(_manager(), _proposal(), _portfolio(pending_orders=(malformed,)))
+    assert not decision.approved
+    assert "invalid_input" in decision.reasons

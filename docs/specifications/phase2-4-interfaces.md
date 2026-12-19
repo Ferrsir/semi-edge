@@ -361,7 +361,7 @@ against every later proposal in the same batch.
 | ID | Rule (reject unless …) | Reason code |
 |---|---|---|
 | R01_mode | `portfolio.mode in {BACKTEST, PAPER}`; waiver only with BACKTEST | `invalid_mode` |
-| R02_inputs | every float in proposal/portfolio finite; `equity, start_of_day_equity, peak_equity > 0`; `peak_equity >= equity`; `cash >= 0`; position/pending qty > 0 | `invalid_input` |
+| R02_inputs | every float in proposal/portfolio finite; `equity, start_of_day_equity, peak_equity > 0`; `peak_equity >= equity`; `cash >= 0`; position/pending qty > 0; `positions` and `pending_orders` are tuples, and every pending order in the batch working copy is validated (F-1226); each pending order has a plain non-blank stripped `str` symbol (F-1180/F-1227), a `side` that is an `OrderSide` member and an `is_entry` that is exactly a `bool` (F-1116), with `side == BUY` exactly when `is_entry` (long-only, F-1180) | `invalid_input` |
 | R03_halts | no active persisted halt in `portfolio.halts` (DAILY_LOSS/DRAWDOWN computed from the portfolio are R14/R15) | `halt_active:<kind>` |
 | R04_long_only | `side == BUY` | `not_long` |
 | R05_tradable | symbol ∈ `tradable_symbols` | `not_tradable` |
@@ -1959,6 +1959,13 @@ URL never appear in logs or payloads; `@everyone` in a symbol/broker message is 
   entry, stop, target, held sessions, protection status), **Trade history** (orders, fills,
   exits), **Operations** (halt button with typed confirmation + reason; reconciliation history;
   recent failed runs; notification outbox errors). There is no "clear halt" control.
+- Protection display (F-1117/F-1225/F-1228): a position is shown as "stop armed" only when every
+  protective row for its symbol that may be live at the broker (any non-terminal status except a
+  never-sent `staged` row) is `accepted`/`partially_filled` with a non-blank broker order id, is a
+  sell for the position's current entry (non-blank `entry_client_order_id`), has a stop at or above
+  the recorded stop and valid integer qty/filled qty, and together these rows cover exactly the
+  remaining position qty. Otherwise it shows "stop not confirmed". This reads persisted state only
+  and does not replace reconciliation (§7).
 - Synthetic separation: the DB `meta.data_source` is shown in the banner; a synthetic DB shows
   `SYNTHETIC DATA — NOT MARKET DATA` on every page; the dashboard opens exactly one DB and never
   merges sources. Which DB: `semiedge dashboard [--source cache|synthetic]` (default `cache`;

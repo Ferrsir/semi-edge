@@ -1138,3 +1138,51 @@ at the open, entries, then the intrabar pass) already define the intended order;
 The frozen result in `docs/results/core_exposure_v1.md` was produced by the pre-fix
 engine. It is kept unchanged with a note; the owner reruns it on the identified local
 snapshot (command in that file).
+
+## F-1116 / F-1117 corrections and F-1180 (#229), 2026-12-19 (Claude)
+
+Written against `main` `4986131`; Codex's closed PR #231 was read for context only, not reused.
+
+- **F-1116 (P2, FIXED pending review):** `RiskManager` R02 (`_input_problems`) now rejects a
+  pending order whose `side` is not an `OrderSide` member (including a plain `"buy"` string that
+  compares equal to `OrderSide.BUY`) or whose `is_entry` is not exactly a `bool`.
+- **F-1180 (P2, new, FIXED pending review):** with valid types, a pending `BUY` flagged
+  `is_entry=False` still dropped out of the R09 position-slot count, and a pending order with a
+  missing or empty symbol could never match R08's duplicate check. The system is long-only and
+  every pending BUY is an entry (spec §2.6 and §6 order kinds), so R02 also requires `BUY` exactly
+  when `is_entry` and a non-empty `str` symbol. Valid BUY-entry and SELL-exit behavior and all
+  risk ceilings are unchanged.
+- **F-1117 (P2, FIXED pending review):** the desk (`collect_desk`) now marks a position protected,
+  and counts it in `stops_armed`, only when broker-acknowledged (`accepted`/`partially_filled`,
+  with a broker order id) protective sells for the position's current entry cover exactly its
+  remaining quantity (spec §6.3: protection qty must equal position qty) at a stop at or above the
+  recorded stop. `staged`, `submitting`, `submitted`, `unknown` and `cancel_pending` rows, too few
+  or too many shares, an earlier entry, a lower stop, or a missing stop/entry id read as not
+  protected. `stops_armed` now counts protected positions, not order rows. The position pill
+  reads "stop not confirmed" instead of "no stop order". The desk shows persisted state only; it
+  does not contact a broker or replace reconciliation.
+
+Reproduction: `uv run pytest -q tests/safety/test_risk_manager.py tests/safety/test_dashboard_desk.py
+-k "f1116 or f1117 or f1180 or numbers_it_was_given or f063"`. With the two source files at `main`
+and the new tests: 31 failed, 10 passed (controls). With the fix: 41 passed.
+
+### Gemini review of #294 at `33fbc4b` (FAIL) and fixes
+
+- **F-1225 (P2, FIXED pending re-review):** the desk only summed matching confirmed stops and
+  ignored every other row. A complete stop sitting next to another protective row that might be
+  live at the broker (an earlier entry's stop, a lower stop, `cancel_pending`, `unknown`,
+  `submitted`, no broker id, a buy, invalid qty or filled qty) still showed as armed. Now every
+  protective row for the symbol except terminal and never-sent `staged` rows must be a confirmed,
+  well-formed stop for the current entry. Otherwise the position reads "stop not confirmed".
+- **F-1226 (P3, FIXED):** `_Batch` copied `portfolio.pending_orders` before R02 ran, so a one-shot
+  iterable was consumed and R02 validated nothing while the batch reserved unvalidated orders. R02
+  now requires `positions` and `pending_orders` to be tuples and validates the batch working copy.
+- **F-1227 (P3, FIXED):** a pending symbol must be a plain `str`, non-blank and already stripped.
+- **F-1228 (P3, FIXED):** the desk requires the entry client order id and broker order id to be
+  non-blank `str` values.
+- **F-1229 (P3, FIXED):** the spec's R02 row in `phase2-4-interfaces.md` lists the new invariants,
+  and the dashboard section states the protection-display rule.
+
+On reviewed head `33fbc4b` the new F-1225..F-1228 tests give 22 failed, 5 passed (4 controls plus
+the non-`str` entry id, which was already rejected). With the fix: 27 passed. Command:
+`uv run pytest -q tests/safety/test_risk_manager.py tests/safety/test_dashboard_desk.py -k "f1225 or f1226 or f1227 or f1228"`.
