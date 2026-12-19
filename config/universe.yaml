@@ -19,6 +19,9 @@ members:
   - {symbol: MRVL, name: Marvell Technology, group: networking_custom_silicon, role: tradable}
   - {symbol: ANET, name: Arista Networks, group: networking_custom_silicon, role: tradable}
   # Manufacturing and foundries
+  # TSM: Finnhub answers its earnings query with the ticker 2330.TW, which the parser refuses
+  # (src/semiedge/data/earnings_sources.py, #114). That leaves TSM uncovered, so R16 blocks entries
+  # in TSM alone until another source verifies its earnings date. The other symbols are unaffected.
   - {symbol: TSM, name: Taiwan Semiconductor (ADR), group: foundry_manufacturing, role: tradable}
   - {symbol: ASML, name: ASML Holding (ADR), group: foundry_manufacturing, role: tradable}
   # Memory

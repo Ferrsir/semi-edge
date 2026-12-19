@@ -1,0 +1,4 @@
+# Overlay (#283): files this directory does not contain are read from the base config/.
+# Only the universe (and, where listed, app.yaml) differs; risk, backtest, earnings and strategy
+# files come from the base, so they cannot drift between copies.
+base: ..
