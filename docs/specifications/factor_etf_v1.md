@@ -57,9 +57,13 @@ Low-cost factor ETFs implement the same classic equity risk premia cleanly:
 - **Costs:** decision **`2 bps/side`** (liquid multi-billion ETFs), stress **`5 bps/side`** +
   2026 statutory fees (SEC §31 `$20.60/M` sells Apr 4–Dec 31, 2026; FINRA TAF `$0.000195/sh` sells,
   `$0.00` pause Oct 1–Dec 31, 2026; CAT `$0.000003/eq-sh`).
-- **Owner-approved risk profile required (`#286`):** separate `config/risk_factor.yaml` before live
-  paper activation (`max_positions >= 4`, `max_gross_exposure_pct = 1.0`, `drawdown_halt_pct = 0.20`,
-  all leverage/short/options/extended-hours flags `false`).
+- **Owner-approved risk profile required (`#286`) — this is a prerequisite, not a formality:** the
+  profile this strategy needs exceeds the current `src/semiedge/safety/limits.py` ceilings
+  (`max_position_pct 0.25`, `max_positions 4`, `drawdown_halt_pct 0.05`). Variant S alone holds `1/3`
+  per sleeve (`0.333 > 0.25`), and a `0.20` drawdown halt is above the `0.05` ceiling, so
+  `factor_etf_v1` **cannot run under the current ceilings**. Raising a ceiling is restricted and
+  owner-only (ground rule 2); this spec does not change `limits.py` or any `config/risk*.yaml`, and
+  paper deployment is blocked until the owner decides explicitly in `#286`.
 
 ## 5. Comparators & Pre-Registered Gates
 
@@ -67,14 +71,26 @@ Low-cost factor ETFs implement the same classic equity risk premia cleanly:
   rebalanced, `SHY` B&H.
 - **Metrics:** CAGR, annualized vol, Sharpe vs `SHY`, max drawdown, Calmar, one-way turnover,
   calendar-year table, OLS alpha & beta vs `SPY` excess return (Newey-West HAC, lag 2 quarters).
-- **Operational PASS (authorizes paper deployment — remember this is a core baseline, not a claim of
-  statistically proven alpha):**
+- **Conventions (pinned before any run):**
+  - *Return basis:* quarterly rebalance-to-rebalance returns, measured fill-open to next fill-open,
+    net of all modelled costs **including the initial deployment's cost**. `SPY` and `SHY` use
+    identical windows. Excess returns are over `SHY`.
+  - *Turnover:* one-way turnover counts the initial `100%` deployment as `1.0`, and annualized
+    turnover is the sum over all rebalances divided by years.
+  - *HAC:* Bartlett-kernel Newey-West, lag 2, **no small-sample (`n/(n-k)`) correction**.
+  - *Statutory fees:* SEC §31 only on sells dated within its 2026 effective window (zero for earlier
+    history); FINRA TAF at the 2026 rate for all history (conservative) except the Q4 2026 pause;
+    CAT at the 2026 rate. They are immaterial next to `2-5 bps/side` slippage.
+- **Operational PASS (authorizes paper deployment only — a core baseline, not a claim of
+  statistically proven alpha).** Gates 1–2 are evaluated **per variant**:
   1. Positive net CAGR above `SHY` at both `2 bps` and `5 bps/side`.
-  2. Max drawdown **strictly shallower** than `100% SPY` (for Variant T) OR higher Sharpe vs `SHY`
-     than `SPY` (for Variant S).
-  3. **Variant selection rule (frozen):** adopt **Variant T** for the paper bot iff Variant T cuts
-     max drawdown by `>= 25%` relative to Variant S **and** keeps `>= 85%` of Variant S's Sharpe vs
-     `SHY`; otherwise adopt **Variant S** (simpler, lower turnover, zero whipsaw drag).
+  2. Variant T: max drawdown **strictly shallower** than `100% SPY`. Variant S: Sharpe vs `SHY`
+     **higher** than `SPY`.
+  3. **Variant selection (frozen, applied only among variants that passed gates 1–2):**
+     - Both pass: adopt **T** iff `(|DD_S| − |DD_T|) / |DD_S| >= 0.25` **and**
+       `Sharpe_T >= 0.85 × Sharpe_S`; otherwise adopt **S**.
+     - Exactly one passes: adopt that one (no selection rule needed).
+     - **Neither passes: no paper deployment; archive as FAILED** (no tuning, no re-run).
 - **Paper-to-Live warning:** Live money is **prohibited** in code, config, and policy. Even after
   6–12 months of clean paper execution, any live-money decision requires explicit human owner review
   (`#31`), taxable-account verification, and realized slippage logging.
@@ -88,3 +104,4 @@ Low-cost factor ETFs implement the same classic equity risk premia cleanly:
 | Date | Change | Reason |
 |---|---|---|
 | 2026-12-19 | Initial frozen spec (Variant S + Variant T). | Primary `$5k` automated baseline following 2026-12-18 deep audit. |
+| 2026-12-19 | Define gate outcomes (F-1162): per-variant gates 1–2, selection only among passers, neither-passes = archive, relative-drawdown formula. Pin return/turnover/HAC/fee conventions (F-1164). State that the risk profile exceeds `limits.py` ceilings and needs an owner decision (F-1165). | Cross-provider review of #288. Still pre-returns; no strategy, variant or threshold changed, only previously undefined outcomes and conventions. |

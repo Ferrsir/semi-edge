@@ -1,11 +1,11 @@
 # Specification: `factor_ranker_v1` (US-GAAP Equity Factor Ranker)
 
-> **SUPERSEDED 2026-12-19 (BEFORE ANY DATA FETCH OR RETURNS):** Retained verbatim as audit trail
+> **SUPERSEDED 2026-12-19 (BEFORE ANY RETURN STATISTIC; SEC EDGAR fundamentals were inspected for tag mapping only):** Retained verbatim as audit trail
 > per ground rule 3. Deep empirical research flagged three fatal defects prior to implementation:
 > (1) `SUE`/PEAD in large/mid-cap `10-Q/10-K` monthly rebalances is triple-killed (post-2006 decay,
 > SRW vs consensus penalty, 16–30 day lag), (2) `SemiCycle` mixes balance-sheet stock with
-> quarterly flow and inverts at semi cycle turns (e.g., `MU` FY26 `+40.9 pp` GM while stock fell
-> `~56%`), and (3) `Arm B` (`Top-8` US semis) has `~1.4–2.4` effective bets, unneutralized
+> quarterly flow and inverts at semi cycle turns (e.g., `MU` FY26 `+40.9 pp` GM while the stock fell
+> `~56%` — an anecdotal price observation, not a strategy result), and (3) `Arm B` (`Top-8` US semis) has `~1.4–2.4` effective bets, unneutralized
 > M&A-goodwill distortion, and a SIC allowlist mismatch.
 > **Replaced by:** [`factor_etf_v1.md`](factor_etf_v1.md) (primary `$5k` baseline) and
 > [`factor_ranker_v2.md`](factor_ranker_v2.md) (single-arm R&D stock challenger).
@@ -149,3 +149,4 @@ Fail closed — count and report every exclusion by explicit reason (no silent d
 | Date | Change | Reason |
 |---|---|---|
 | 2026-12-19 | Initial frozen spec (Arm A + Arm B), tightened with live SEC FSDS, corporate-action, split-adjusted EPS, pre-z-score winsorization, and Alpaca `day`-only fractional rules. | Pre-registered before any data fetch or return statistic (ground rule 3). |
+| 2026-12-19 | Supersession banner wording only (F-1167): "before any return statistic"; MU price move labelled anecdotal. Spec body untouched. | Cross-provider review of #288. |

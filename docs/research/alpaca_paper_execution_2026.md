@@ -1,12 +1,14 @@
 # 2026 Alpaca Paper Fractional & Execution Spec Verification
 
-> Verified 2026-12-19 against Alpaca official docs, FINRA/SEC FY2026 fee schedules, and direct reads of `/home/ferrsir/projects/semi-edge/src/`.
+> Verified 2026-12-19 against Alpaca official docs, FINRA/SEC FY2026 fee schedules, and direct reads of `src/` in this repository.
+>
+> Fee sources: SEC §31 — <https://www.sec.gov/rules-regulations/fee-rate-advisories/2026-2> ($20.60 per million, from 2026-04-04); FINRA TAF — <https://www.finra.org/sites/default/files/2026-09/SR-FINRA-2026-020.pdf> (2026 rate/cap, held through 2028) and <https://www.finra.org/sites/default/files/2026-09/SR-FINRA-2026-021.pdf> (Q4 2026 pause). The CAT rate (`$0.000003`) has **no source cited yet**; re-verify before relying on it.
 
 ## 1. Critical Catch: `opg` Is Prohibited for Fractional Shares
 
 - **Alpaca Rule:** Fractional / notional orders **MUST** use `time_in_force="day"`.
 - **`opg` (Market-on-Open / Limit-on-Open), `cls`, `gtc`, `ioc`, and `fok` are NOT supported** for fractional quantities or `notional` orders. Submitting `time_in_force="opg"` with a fractional `qty` or `notional` returns HTTP `400`/`422`.
-- **Impact on SEMI-EDGE:** Both `SimGateway` (`src/semiedge/broker/sim.py:26-30, 168-175, 491-497`) and ADR-019 use `order_type="limit", time_in_force="opg"` for whole-share opening entries. A fractional monthly rebalancer **cannot** use `opg` — it must submit `order_type="market"` or `"limit"` with `time_in_force="day"` during regular trading hours (e.g., short post-open buffer or midday window).
+- **Impact on SEMI-EDGE:** Both `SimGateway` (`src/semiedge/broker/sim.py:26-30, 168-175, 491-497`) and ADR-019 use `order_type="limit", time_in_force="opg"` for whole-share opening entries. A fractional periodic (quarterly) rebalancer **cannot** use `opg` — it must submit `order_type="market"` or `"limit"` with `time_in_force="day"` during regular trading hours (e.g., short post-open buffer or midday window).
 
 ## 2. Fractional Share API Rules (`POST /v2/orders`)
 
@@ -31,7 +33,7 @@
 | **Margin interest / borrow** | **Not applied** in paper. | Applies in live margin accounts. |
 | **API rate limits** | Trading API: **200 req/min** per key (`429` on exceed). Basic (free) Market Data: **200 historical req/min**, **30 simultaneous equity WS symbols**. | Algo Trader Plus ($99/mo): up to 10,000 historical req/min, real-time SIP, unlimited WS. |
 | **Market data feeds** | Free Basic tier: real-time **`IEX`** only (~2.5% of US volume). **`SIP`** is free & unrestricted **only when >15 min old**. Querying SIP inside the trailing 15-min window returns subscription error unless `feed=iex`. | Use historical SIP (>15 min delayed / EOD) for signals and `IEX` only if real-time quotes are needed without a paid plan. |
-| **PDT rule ($25k)** | Applies to **margin** accounts with `< $25,000` equity: max **3 day trades** per rolling 5 business days (4+ triggers PDT flag). **Monthly rebalancing does NOT trigger PDT** (positions are held ~1 month, never opened & closed same day). | Cash accounts are exempt from PDT (governed by T+1 settlement / GFV instead). |
+| **PDT rule ($25k)** | Applies to **margin** accounts with `< $25,000` equity: max **3 day trades** per rolling 5 business days (4+ triggers PDT flag). **Quarterly rebalancing does NOT trigger PDT** (positions are held ~1 quarter, never opened & closed same day). | Cash accounts are exempt from PDT (governed by T+1 settlement / GFV instead). |
 | **Settlement** | **T+1** (trade date + 1 business day) for US equities/ETFs. | Matches `SimGateway.start_session()` T+1 logic. |
 | **Cash vs. Margin paper** | All Alpaca accounts open as **margin** by default; accounts `>= $2,000` get margin/short capability (SEMI-EDGE forbids leverage & shorting in `config/risk.yaml:12-13`). | Paper accounts do not charge margin interest. |
 | **`client_order_id` idempotency** | Up to **128 chars** on Alpaca; duplicate IDs are rejected to prevent double-orders on retry. | **SEMI-EDGE limit is stricter: `MAX_LENGTH = 48`** (`src/semiedge/execution/client_ids.py:19`, format `se1-{ns}-{code}-{YYYYMMDD}-{SYMBOL}-{attempt}`). Always reuse the same deterministic ID on retry. |
@@ -59,4 +61,4 @@ SEMI-EDGE is currently **100% integer whole-share only** across sizing, risk, ga
 | `src/semiedge/broker/sim.py` | Lines 84, 93, 168-175, 200-203, 374-380, 491-497 | `_Order.filled_qty: int`, `_Position.qty: int`, no partial fills (line 21, 428). Supports simple `market` + `day`, `oco` + `day`, and `limit` + `opg` (ADR-019). Refuses fractional qty and any other TIF/order_type combo. |
 | `src/semiedge/broker/sim.py` | Lines 133-155, 450-453 | Already models **T+1** cash settlement (`unsettled` settles in `start_session()`). |
 
-**Bottom line for the monthly rebalancer ticket:** Add a separate fractional/notional execution contract (or extend `OrderRequest` with explicit whole-vs-fractional validation) rather than weakening `RiskManager` or `SimGateway` integer invariants used by `momentum_v1`. Enforce `time_in_force="day"` and reject `opg` whenever `qty` is non-integer or `notional` is set.
+**Bottom line for the quarterly rebalancer ticket:** Add a separate fractional/notional execution contract (or extend `OrderRequest` with explicit whole-vs-fractional validation) rather than weakening `RiskManager` or `SimGateway` integer invariants used by `momentum_v1`. Enforce `time_in_force="day"` and reject `opg` whenever `qty` is non-integer or `notional` is set.

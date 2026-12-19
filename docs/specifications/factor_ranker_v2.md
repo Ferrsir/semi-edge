@@ -1,7 +1,7 @@
 # Specification: `factor_ranker_v2` (Single-Arm Sector-Neutral Equity R&D Challenger)
 
 Status: **PROPOSED 2026-12-19 (pre-returns).** Replaces superseded [`factor_ranker_v1.md`](factor_ranker_v1.md)
-*before* any data fetch or return statistic (ground rule 3). **R&D challenger only** — must beat the
+*before* any return statistic (ground rule 3; SEC EDGAR fundamentals were inspected only to verify tag mapping, no returns). **R&D challenger only** — must beat the
 low-cost ETF baseline [`factor_etf_v1.md`](factor_etf_v1.md) net of costs to justify single-stock
 complexity. Paper-only; no live trading.
 
@@ -21,7 +21,7 @@ complexity. Paper-only; no live trading.
 
 - **Survivorship bias (`Alpaca Free 2016–2026`):** Missing delistings add roughly **`+1% to +2%/yr`**
   level bias (`Elton, Gruber & Blake 1996`; `Shumway 1997`). Treat Alpaca results as a **falsification
-  screen only** — confirmatory promotion requires **Sharadar `1998–2026`** (`$499/yr`, delisted included).
+  screen only** — confirmatory promotion requires **Sharadar `1998–2026`** (`$499/yr`, delisted included; any purchase requires explicit owner approval).
 - **Multiple testing:** Counted as **1 trial** (`#trials += 1`). With `~20` prior repo trials, a 10-year
   backtest **cannot prove** `IR = 0.3–0.4`; it can only **falsify** bad designs.
 - **Tax account note:** Even buffered quarterly stock picking realizes higher capital-gains drag than
@@ -43,7 +43,7 @@ complexity. Paper-only; no live trading.
 - **Dual-class dedup:** keep higher 60d median `$VOL` per issuer (tie: ticker asc).
 - **Fail closed:** log explicit counts for every exclusion reason (`non_us_gaap_or_excluded_form`,
   `excluded_sic_or_ma`, `duplicate_issuer`, `raw_price_lt_5`, `dollar_vol_lt_5m`, `short_history`,
-  `stale_filing`, `non_positive_ev_or_assets`, `missing_feature`).
+  `stale_filing`, `non_positive_ev_or_assets`, `missing_quality`, `missing_value`, `missing_momentum`).
 
 ## 4. Three Equal-Weight Pillars (Zero Learned Parameters, Sector-Neutral)
 
@@ -83,15 +83,27 @@ complexity. Paper-only; no live trading.
 - **Comparators:** **`factor_etf_v1` (Variant S & T)**, `UnivEW`, `SPY`, `SHY`.
 - **Data-quality gate (before ANY return):** `>= 75%` valid 3-pillar coverage on `>= 90%` of
   rebalance dates; `0` future `filed_date` violations; `5/5` manual 10-K/10-Q checks (`NVDA, AMD, MU,
-  TXN, JPM`).
-- **Screening PASS (justifies Sharadar `$499/yr` confirmation; ALL required):**
+  TXN, JPM`; the `JPM` check verifies that the SIC 6000–6999 exclusion path correctly drops it, the
+  other four verify extracted values).
+- **Conventions (pinned before any run):** returns are quarterly rebalance-to-rebalance (fill-open to
+  next fill-open), net of costs including the initial deployment's cost, with `SPY`/`SHY` over identical
+  windows and excess returns over `SHY`. One-way turnover counts the initial `100%` deployment as `1.0`;
+  annualized = sum over rebalances ÷ years. HAC is Bartlett Newey-West, lag 2, **no small-sample
+  correction**. Statutory fees as in [`factor_etf_v1.md`](factor_etf_v1.md) §5.
+- **Screening PASS (the only outcome that makes a Sharadar `$499/yr` confirmation purchase eligible
+  for an owner decision; ALL required):**
   1. Net total return CAGR beats **`factor_etf_v1` Variant S** at `10 bps/side` (otherwise just buy the ETFs!).
   2. Net `Top-30 − UnivEW > 0` at `10 bps/side` and `>= 0` at `15 bps/side`.
   3. OLS Jensen's `α > 0` vs `(SPY − SHY)` with Newey-West (lag 2 quarters) `t >= 1.5`
      *(note: confirmatory bar on Sharadar `1998–2026` is `t >= 2.0`, labeled honestly against `M ~ 20` repo trials)*.
   4. Annualized one-way turnover `<= 120%/yr` (proves the buffer works).
   5. Positive net `Top-30 − Bottom-30` diagnostic spread.
-- **KILL:** fails to beat `factor_etf_v1` OR `t < 1.0` OR `Top-30 − UnivEW <= 0` → archive and save `$499/yr`.
+- **Outcome rule (exhaustive):** **Screening PASS** = all of gates 1–5. **Anything other than Screening
+  PASS — including `1.0 <= t < 1.5`, `Top-30 − UnivEW > 0` at `10 bps` but `< 0` at `15 bps`, turnover
+  `> 120%/yr`, or a non-positive `Top-30 − Bottom-30` spread — means: no Sharadar purchase; archive as
+  FAILED/INCONCLUSIVE; stay on `factor_etf_v1`.** No tuning or re-run. (The `KILL` cases — fails to beat
+  `factor_etf_v1`, or `t < 1.0`, or `Top-30 − UnivEW <= 0` — are a subset of this rule.) Even a
+  Screening PASS only makes the purchase *eligible*; spending needs explicit owner approval.
 
 ## 7. Non-Goals & Change Log
 
@@ -101,3 +113,5 @@ complexity. Paper-only; no live trading.
 | Date | Change | Reason |
 |---|---|---|
 | 2026-12-19 | Initial frozen spec (replaces `factor_ranker_v1.md` pre-returns). | Incorporates Tracks A/B/C deep research: `CbOP`, `EBIT/EV`, `MOM_12_7`, sector neutrality, `30/60` buffer, quarterly cadence, ETF hurdle. |
+| 2026-12-19 | Robust MAD winsorization before z-scoring (before any returns). | Linear `p1/p99` leaks outliers in small sector groups. |
+| 2026-12-19 | Make the outcome space exhaustive (F-1163); pin return/turnover/HAC/fee conventions (F-1164); clarify JPM check and owner approval for spend (F-1168); exclusion keys `missing_quality/value/momentum` to match the code skeleton (F-1161); "before any return statistic" wording (F-1167). | Cross-provider review of #288. Still pre-returns; no factor, threshold, K, buffer or cadence changed. |

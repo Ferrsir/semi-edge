@@ -44,11 +44,12 @@ Track 1 (PRIMARY $5k Baseline)          Track 2 (R&D Single-Stock Challenger)
 - [x] Pure deterministic skeleton + unit tests: `strategy/factor_etf_v1.py`, `strategy/factor_ranker_v2.py`, `backtest/portfolio_rebalance.py` (skeleton PR).
 - [ ] **Owner (Windows PC w/ `.env`):** Fetch Alpaca SIP `adjustment=all` daily bars (`2016-01-04` to latest full month-end) for `QUAL, VLUE, MTUM, SHY, SPY, IEF` with SHA-256 manifest.
 - [ ] **Aurora:** Add tiny CLI runner calling `factor_etf_v1` + `portfolio_rebalance` and run **Variant S** vs **Variant T** vs `SPY` / `60/40` / `SHY` **once** (no tuning!). Commit result to `docs/results/factor_etf_v1.md`.
-- [ ] Select winning variant per frozen spec rule (Variant T iff DD cut `>= 25%` AND Sharpe `>= 85%` of Variant S; else Variant S).
+- [ ] Apply the frozen outcome rule in [`factor_etf_v1.md`](../specifications/factor_etf_v1.md) §5: gates 1–2 per variant; among passers, Variant T iff `(|DD_S| − |DD_T|)/|DD_S| >= 0.25` AND Sharpe `>= 85%` of Variant S, else Variant S; exactly one passer → that one; **neither passes → no paper deployment, archive.**
 
 ### Phase 3 — Paper Bot Activation (Weeks 2–3, `$0/mo`, Real Slippage Data!)
 - [ ] **Owner (`#286`, HUMAN APPROVAL REQUIRED):** Approve separate `config/risk_factor.yaml`:
   - Suggest for `factor_etf_v1`: `max_positions: 4`, `max_position_pct: 0.40`, `max_gross_exposure_pct: 1.0`, `drawdown_halt_pct: 0.20` (for `factor_ranker_v2` later: `max_positions: 35`, `max_position_pct: 0.06`).
+  - **These values exceed the current `src/semiedge/safety/limits.py` ceilings** (`max_position_pct 0.25`, `max_positions 4`, `drawdown_halt_pct 0.05`; Variant S alone needs `1/3` per sleeve). A yaml alone cannot grant them: raising a ceiling is restricted and **needs an explicit owner decision in `#286`** (ground rule 2). Until then `factor_etf_v1` cannot run under the current limits and paper activation stays blocked.
   - Keep `allow_leverage/short_selling/options/extended_hours: false`.
   - Keep `src/semiedge/safety/limits.py` and `config/risk.yaml` / `config/risk_5k.yaml` untouched until explicitly approved.
 - [ ] **Aurora (`#287`):** Build `src/semiedge/execution/rebalancer.py`:
@@ -63,11 +64,11 @@ Track 1 (PRIMARY $5k Baseline)          Track 2 (R&D Single-Stock Challenger)
 - [ ] **Owner:** Fetch Alpaca SIP `adjustment=all` + `adjustment=raw` daily bars for clean 350–500 US-GAAP `10-K/10-Q` universe (`factor_universe_2026.md`, excluding `20-F`, `SIC 6000–6999`, `V/MA/PYPL`, pending cash M&A).
 - [ ] **Data-quality gate (BEFORE any returns!):** `>= 75%` 3-pillar coverage, `0` future `filed_date` violations, `5/5` manual 10-K/10-Q spot checks (`NVDA, AMD, MU, TXN, JPM`).
 - [ ] **Aurora (`#285`):** Wire CLI runner over `factor_ranker_v2.py` + `portfolio_rebalance.py`, run **once**, record `docs/results/factor_ranker_v2.md`.
-- [ ] **Decision Gate:**
-  - **FAIL** (doesn't beat `factor_etf_v1`, or `t < 1.0`, or `Top-30 − UnivEW <= 0`) → **STOP & stay on `factor_etf_v1` (saved `$499/yr`!).**
-  - **Screening PASS** → *Only then* consider **Sharadar Full History (`$499/yr`, `1998–2026`, delisted included)** for survivorship-free confirmation (`t >= 2.0`).
+- [ ] **Decision Gate** (exhaustive; see [`factor_ranker_v2.md`](../specifications/factor_ranker_v2.md) §6):
+  - **Anything other than Screening PASS** (all of gates 1–5), including `1.0 <= t < 1.5`, a `15 bps` miss, turnover `> 120%/yr` or a non-positive `Top-30 − Bottom-30` spread → **no Sharadar purchase; archive; stay on `factor_etf_v1` (saved `$499/yr`).**
+  - **Screening PASS** → *only then* is **Sharadar Full History (`$499/yr`, `1998–2026`, delisted included)** eligible for a survivorship-free confirmation (`t >= 2.0`), and only with **explicit owner approval of the spend**.
 
 ### Phase 5 — Forward Paper Verification & Live-Money Gate (6–12 Months)
 - [ ] Paper-run `factor_etf_v1` (and `factor_ranker_v2` only if it cleared Phase 4 + Sharadar) for **6–12 clean months**, tracking realized slippage, partial fills, tax lot implications (**Roth/IRA vs taxable**), and outages.
-- [ ] **Before ANY real money** (`#31`, outside current repo scope): complete live-readiness review, confirm account type/tax drag, start small with manual supervision, and verify broker-side regulatory fees.
+- [ ] **Before ANY real money** (`#31`, outside current repo scope): complete live-readiness review, confirm account type/tax drag, and verify broker-side regulatory fees. **Live trading is not authorized by this plan**: it is prohibited in code, config and policy, and any change would first need an owner amendment to `AGENTS.md` rule 1.
   - **Reality reminder:** At `$5,000`, `+3%/yr` net edge is `~$150/yr` — the real payoff is a **proven, scalable, low-maintenance system** ready for larger capital.
