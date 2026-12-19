@@ -1163,6 +1163,32 @@ They are open follow-ups that block paper activation of `factor_etf_v1`, not thi
 - F-1209 (P3, OPEN, before activation): the rebalancer does not enforce drawdown or daily-loss
   halts (`drawdown_halt_pct` proposed in #286). The scheduler (#24) or a state integration must
   gate it before any unattended paper run.
-- F-1210 (P3, OPEN, #22): rebalance client ids (`se1-{ns}-rb|rs-...`) are foreign to the engine
-  parser by design. If the engine and the rebalancer ever share one paper account, broker
+- F-1210 (P3, OPEN, #22): rebalance client ids (`se1-{ns}-rb-...`, side-free since F-1252) are
+  foreign to the engine parser by design. If the engine and the rebalancer ever share one paper account, broker
   reconciliation (#22) must recognise them rather than halt.
+
+### Gemini review of #298 at `ffa4df9` (FAIL), fixed at `07ae4b4`
+
+Gemini cross-provider review (Codex unavailable), recorded by the author. Regressions for
+F-1251, F-1252 and F-1255..F-1258 fail on `ffa4df9` and pass at `07ae4b4`. The F-1253/F-1254
+tests kill the reported surviving mutants (spot-checked by re-applying six of them).
+
+- F-1251 (P2, FIXED): the executor passed `min(cash, buying_power)` as `cash`, so a broker hold
+  understated equity and turned an underweight sleeve into a sell. Equity now uses true cash;
+  `buying_power` is a separate planner input that only caps buys at `min(cash, buying_power)`.
+- F-1252 (P2, FIXED): ids carried the side (`rb`/`rs`), so after a wiped ledger a BUY/SELL flip
+  got a new id and the broker accepted a second order. Ids are now side-free, keyed like the
+  ledger `UNIQUE (strategy, rebalance_date, symbol)`. The duplicate is rejected, adopted, and
+  the side mismatch blocks the run.
+- F-1253 (P2, FIXED): new tests: commit-before-send seen from a second SQLite connection; each
+  ceiling alone (`max_positions=5`, `max_position_pct=0.2501`, `max_gross_exposure_pct=0.7501`);
+  buying power below and above cash.
+- F-1254 (P3, FIXED): parametrized `_apply` identity/size mismatch tests; a raw-SQL duplicate
+  insert asserts the DDL `UNIQUE`.
+- F-1255 (P3, FIXED): settings are re-read before every send attempt, 429 retries included.
+- F-1256 (P3, FIXED): `RetryPolicy` refuses negative `base_delay_seconds`/`max_delay_seconds`.
+- F-1257 (P3, FIXED): reopen requires exactly the ledger's tables and append-only triggers.
+  Order and slippage rows decode through the `semiedge.state._reader` helpers (UTC
+  timestamps, finite positive prices, enums, exactly one size) or raise `StateStoreError`.
+- F-1258 (P3, FIXED): `isinstance(job.constraints, RebalanceConstraints)` is checked before
+  the ceiling check and before any broker call.
