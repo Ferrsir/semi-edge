@@ -89,7 +89,13 @@ def statutory_fee(
     notional: float,
     shares: float,
 ) -> float:
-    """Compute exact 2026 SEC §31, FINRA TAF (with Q4 2026 pause), and CAT fee."""
+    """Model SEC §31, FINRA TAF (with Q4 2026 pause), and CAT fees on the 2026 schedule.
+
+    Pinned convention (``factor_etf_v1`` §5): SEC §31 applies only to sells dated inside its
+    2026 effective window (zero for earlier history); TAF and CAT use the 2026 rates for all
+    history. Fees are not rounded up to $0.01 per fill, and ``shares`` is derived from the
+    (adjusted) bar price, so this is a close approximation, not the broker's exact charge.
+    """
     if side not in ("buy", "sell"):
         raise ValueError(f"invalid side: {side!r}")
     if notional < 0.0 or shares < 0.0 or not (math.isfinite(notional) and math.isfinite(shares)):
@@ -142,7 +148,13 @@ def _prepare_schedule(
             raise ValueError(f"non-causal fill_session {fill_day} <= decision_session {dec_day}")
         if fill_day not in day_to_idx:
             raise ValueError(f"fill_session {fill_day} not in price frame")
+        if dec_day not in day_to_idx:
+            raise ValueError(f"decision_session {dec_day} not in price frame")
         idx = day_to_idx[fill_day]
+        if idx != day_to_idx[dec_day] + 1:
+            raise ValueError(
+                f"fill_session {fill_day} is not the next session after decision_session {dec_day}"
+            )
         if idx in by_fill_idx:
             raise ValueError(f"duplicate rebalance fill_session: {fill_day}")
         clean_w = _validate_weights(raw_weights, columns)
@@ -306,7 +318,9 @@ def simulate_periodic_rebalance(
             )
             if events:
                 period_returns.append(event.equity_after_cost / prev_period_equity - 1.0)
-            prev_period_equity = event.equity_after_cost
+                prev_period_equity = event.equity_after_cost
+            # The first period keeps ``initial_equity`` as its base so that the cost of the
+            # initial deployment is charged to it (pinned in ``factor_etf_v1`` §5).
             events.append(event)
         day_eq = math.fsum(
             qty * _positive_price(closes, t, sym, open_days[t], "close")
@@ -331,7 +345,10 @@ def newey_west_ols_alpha(
     *,
     max_lag: int = 2,
 ) -> HacOlsResult:
-    """Estimate OLS alpha with Bartlett-kernel Newey-West HAC standard errors."""
+    """Estimate OLS alpha with Bartlett-kernel Newey-West HAC standard errors.
+
+    Pinned convention: no small-sample ``n/(n-k)`` correction (classic HC0/Newey-West).
+    """
     if type(max_lag) is not int or max_lag < 0:
         raise ValueError("max_lag must be a non-negative int")
     y = np.asarray(strategy_excess, dtype=np.float64)
@@ -392,7 +409,11 @@ def circular_block_bootstrap(
     draws: int = 10_000,
     seed: int = 20261218,
 ) -> BootstrapResult:
-    """Deterministic circular block bootstrap for paired excess-return differences."""
+    """Deterministic circular block bootstrap for paired excess-return differences.
+
+    ``p_le_zero`` is the share of bootstrap sample means ``<= 0``. It is **not** a null-centred
+    p-value (the resamples are not re-centred on zero) and must not be quoted as one.
+    """
     arr = np.asarray(diff_series, dtype=np.float64)
     if arr.ndim != 1 or arr.size < 2 or not np.isfinite(arr).all():
         raise ValueError("diff_series must be 1D, finite, and have at least 2 observations")

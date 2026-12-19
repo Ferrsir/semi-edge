@@ -115,3 +115,96 @@ def test_circular_block_bootstrap_deterministic_and_positive() -> None:
     assert b1 == b2
     assert b1.ci_low_95 > 0.0
     assert b1.p_le_zero == 0.0
+
+
+def test_first_period_return_includes_initial_deployment_cost() -> None:
+    # F-1155: flat prices, two identical rebalances, 10 bps, no statutory fees.
+    opens = _frame({"A": [100.0] * 4, "SHY": [100.0] * 4})
+    closes = opens.copy()
+    days = [ts.date() for ts in opens.index]
+    schedule = {days[0]: (days[1], {"A": 1.0}), days[2]: (days[3], {"A": 1.0})}
+    res = simulate_periodic_rebalance(
+        opens,
+        closes,
+        "SHY",
+        schedule,
+        fees=FeeSchedule(slippage_bps_per_side=10.0, apply_2026_statutory_fees=False),
+    )
+    assert math.isclose(res.total_return, -0.001, rel_tol=1e-12)
+    assert math.isclose(res.period_returns[0], -0.001, rel_tol=1e-12)
+    assert math.isclose(res.period_returns[1], 0.0, abs_tol=1e-15)
+    compounded = math.prod(1.0 + r for r in res.period_returns) - 1.0
+    assert math.isclose(compounded, res.total_return, rel_tol=1e-12)
+
+
+def test_fill_must_be_next_session_and_decision_in_frame() -> None:
+    # F-1160: a later-than-next fill, or an unknown decision day, fails closed.
+    opens = _frame({"A": [100.0] * 4, "SHY": [100.0] * 4})
+    days = [ts.date() for ts in opens.index]
+    with pytest.raises(ValueError, match="not the next session"):
+        simulate_periodic_rebalance(opens, opens.copy(), "SHY", {days[0]: (days[2], {"A": 1.0})})
+    with pytest.raises(ValueError, match=r"decision_session .* not in price frame"):
+        simulate_periodic_rebalance(
+            opens, opens.copy(), "SHY", {date(2025, 1, 2): (days[1], {"A": 1.0})}
+        )
+
+
+def test_newey_west_exact_hand_computation_with_lag() -> None:
+    # F-1158: independent exact-rational scalar computation (one factor, lag 2, n=8).
+    from fractions import Fraction
+
+    y = [
+        Fraction(3, 100),
+        Fraction(-1, 50),
+        Fraction(1, 25),
+        Fraction(0),
+        Fraction(-3, 100),
+        Fraction(1, 20),
+        Fraction(-1, 100),
+        Fraction(1, 50),
+    ]
+    xs = [
+        Fraction(1, 50),
+        Fraction(-1, 100),
+        Fraction(3, 100),
+        Fraction(-2, 100),
+        Fraction(-1, 50),
+        Fraction(4, 100),
+        Fraction(0),
+        Fraction(1, 100),
+    ]
+    n = len(y)
+    mx, my = sum(xs) / n, sum(y) / n
+    sxx = sum((x - mx) ** 2 for x in xs)
+    beta = sum((x - mx) * (v - my) for x, v in zip(xs, y, strict=True)) / sxx
+    alpha = my - beta * mx
+    resid = [v - alpha - beta * x for x, v in zip(xs, y, strict=True)]
+    # X'X inverse for [1, x]
+    sx, sxx_raw = sum(xs), sum(x * x for x in xs)
+    det = n * sxx_raw - sx * sx
+    inv = [[sxx_raw / det, -sx / det], [-sx / det, Fraction(n) / det]]
+    scores = [(r, r * x) for x, r in zip(xs, resid, strict=True)]
+
+    def gamma(lag: int) -> list[list[Fraction]]:
+        g = [[Fraction(0), Fraction(0)], [Fraction(0), Fraction(0)]]
+        for t in range(lag, n):
+            for i in range(2):
+                for j in range(2):
+                    g[i][j] += scores[t][i] * scores[t - lag][j]
+        return g
+
+    s_mat = gamma(0)
+    for lag in (1, 2):
+        w = 1 - Fraction(lag, 3)
+        g = gamma(lag)
+        for i in range(2):
+            for j in range(2):
+                s_mat[i][j] += w * (g[i][j] + g[j][i])
+    # (inv @ S @ inv)[0][0]
+    tmp = [[sum(inv[i][k] * s_mat[k][j] for k in range(2)) for j in range(2)] for i in range(2)]
+    var00 = sum(tmp[0][k] * inv[k][0] for k in range(2))
+
+    res = newey_west_ols_alpha([float(v) for v in y], [[float(v)] for v in xs], max_lag=2)
+    assert math.isclose(res.alpha, float(alpha), rel_tol=1e-9)
+    assert math.isclose(res.betas[0], float(beta), rel_tol=1e-9)
+    assert math.isclose(res.alpha_se, math.sqrt(float(var00)), rel_tol=1e-9)
