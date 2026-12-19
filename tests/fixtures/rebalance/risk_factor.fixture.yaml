@@ -1,0 +1,20 @@
+# TEST FIXTURE ONLY - NOT AN APPROVED RISK PROFILE.
+# Mirrors the values suggested for owner review in #286 (config/risk_factor.yaml for factor_etf_v1).
+# config/risk_factor.yaml does not exist and must not be created without explicit human owner
+# approval (AGENTS.md rule 2). The rebalancer refuses these values at execution time because they
+# exceed src/semiedge/safety/limits.py (max_position_pct 0.25, max_gross_exposure_pct 0.75).
+
+max_positions: 4
+max_position_pct: 0.40
+max_gross_exposure_pct: 1.0
+drift_threshold_pct: 0.02          # rebalance a sleeve only if it drifted more than 2 percentage points
+min_trade_notional: 10.0           # dollars; Alpaca's own minimum notional is $1.00
+cash_buffer_pct: 0.005             # keep 0.5% of equity in cash for market-order price drift
+max_quote_age_seconds: 900         # quotes older than 15 minutes refuse the plan (free-tier SIP is
+                                   # >= 15 min old, so this assumes IEX real-time quotes; F-1207)
+allow_fractional_shares: true      # Alpaca day-TIF fractional orders; whole shares if not fractionable
+
+allow_leverage: false
+allow_short_selling: false
+allow_options: false
+allow_extended_hours: false

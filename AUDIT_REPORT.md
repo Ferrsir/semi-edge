@@ -1186,3 +1186,57 @@ and the new tests: 31 failed, 10 passed (controls). With the fix: 41 passed.
 On reviewed head `33fbc4b` the new F-1225..F-1228 tests give 22 failed, 5 passed (4 controls plus
 the non-`str` entry id, which was already rejected). With the fix: 27 passed. Command:
 `uv run pytest -q tests/safety/test_risk_manager.py tests/safety/test_dashboard_desk.py -k "f1225 or f1226 or f1227 or f1228"`.
+
+## Paper rebalancer author notes (#287), 2026-12-19 UTC
+
+Recorded by the author (Claude) for the cross-provider reviewer; none is a defect in merged code.
+They are open follow-ups that block paper activation of `factor_etf_v1`, not this PR's merge.
+
+- F-1205 (P2, OPEN, owner decision #286): the `factor_etf_v1` weights (1/3 per sleeve, 100 %
+  gross) exceed `src/semiedge/safety/limits.py` (25 % per position, 75 % gross).
+  `assert_within_approved_ceilings` makes the executor refuse them before any broker call. Paper
+  activation needs owner-approved ceilings for a factor profile (profile-scoped or raised) plus
+  `config/risk_factor.yaml`. The planner can still be dry-run with the test fixture.
+- F-1206 (P2, OPEN, follow-up with T9/#21): there is no concrete Alpaca fractional gateway yet.
+  Spec §0.5 lets only `src/semiedge/broker/gateway.py` reference SDK order methods, under the
+  single-file allowlist that T9 adds. That PR must amend
+  `tests/safety/test_broker_readonly.py::test_no_module_in_semiedge_references_an_order_method`
+  deliberately. The contract it must satisfy is in the `semiedge.broker.fractional` docstring.
+- F-1207 (P3, OPEN, owner decision): reference-quote source. On the free tier, SIP is only
+  available more than 15 minutes old, and the fixture's `max_quote_age_seconds: 900` refuses
+  quotes that old. Either use IEX real-time quotes or approve a longer maximum age.
+- F-1208 (P3, OPEN, by design): a rejected, or expired-with-partial-fill, rebalance order is not
+  retried for the same rebalance date (one order per symbol per date; ids use attempt 1). Any
+  retry policy (attempt > 1) needs its own reviewed change.
+- F-1209 (P3, OPEN, before activation): the rebalancer does not enforce drawdown or daily-loss
+  halts (`drawdown_halt_pct` proposed in #286). The scheduler (#24) or a state integration must
+  gate it before any unattended paper run.
+- F-1210 (P3, OPEN, #22): rebalance client ids (`se1-{ns}-rb-...`, side-free since F-1252) are
+  foreign to the engine parser by design. If the engine and the rebalancer ever share one paper account, broker
+  reconciliation (#22) must recognise them rather than halt.
+
+### Gemini review of #298 at `ffa4df9` (FAIL), fixed at `07ae4b4`
+
+Gemini cross-provider review (Codex unavailable), recorded by the author. Regressions for
+F-1251, F-1252 and F-1255..F-1258 fail on `ffa4df9` and pass at `07ae4b4`. The F-1253/F-1254
+tests kill the reported surviving mutants (spot-checked by re-applying six of them).
+
+- F-1251 (P2, FIXED): the executor passed `min(cash, buying_power)` as `cash`, so a broker hold
+  understated equity and turned an underweight sleeve into a sell. Equity now uses true cash;
+  `buying_power` is a separate planner input that only caps buys at `min(cash, buying_power)`.
+- F-1252 (P2, FIXED): ids carried the side (`rb`/`rs`), so after a wiped ledger a BUY/SELL flip
+  got a new id and the broker accepted a second order. Ids are now side-free, keyed like the
+  ledger `UNIQUE (strategy, rebalance_date, symbol)`. The duplicate is rejected, adopted, and
+  the side mismatch blocks the run.
+- F-1253 (P2, FIXED): new tests: commit-before-send seen from a second SQLite connection; each
+  ceiling alone (`max_positions=5`, `max_position_pct=0.2501`, `max_gross_exposure_pct=0.7501`);
+  buying power below and above cash.
+- F-1254 (P3, FIXED): parametrized `_apply` identity/size mismatch tests; a raw-SQL duplicate
+  insert asserts the DDL `UNIQUE`.
+- F-1255 (P3, FIXED): settings are re-read before every send attempt, 429 retries included.
+- F-1256 (P3, FIXED): `RetryPolicy` refuses negative `base_delay_seconds`/`max_delay_seconds`.
+- F-1257 (P3, FIXED): reopen requires exactly the ledger's tables and append-only triggers.
+  Order and slippage rows decode through the `semiedge.state._reader` helpers (UTC
+  timestamps, finite positive prices, enums, exactly one size) or raise `StateStoreError`.
+- F-1258 (P3, FIXED): `isinstance(job.constraints, RebalanceConstraints)` is checked before
+  the ceiling check and before any broker call.
