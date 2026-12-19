@@ -1,0 +1,101 @@
+# Specification: `factor_ranker_v2` (Single-Arm Sector-Neutral Equity R&D Challenger)
+
+Status: **PROPOSED 2026-12-19 (pre-returns).** Replaces superseded [`factor_ranker_v1.md`](factor_ranker_v1.md)
+*before* any data fetch or return statistic (ground rule 3). **R&D challenger only** — must beat the
+low-cost ETF baseline [`factor_etf_v1.md`](factor_etf_v1.md) net of costs to justify single-stock
+complexity. Paper-only; no live trading.
+
+## 1. What Changed vs. Superseded `v1` (All Before Returns!)
+
+| Change | Why (peer-reviewed / live 2026 evidence) |
+|---|---|
+| Dropped `SUE` / PEAD | Dead in large/mid-cap monthly `10-Q/10-K` entry (`Subrahmanyam 2026`, `Martineau 2021`, `Livnat & Mendenhall 2006`, 16–30 day latency). |
+| Dropped `SemiCycle` & `Arm B` | Unscaled stock/flow bug, inverted at cycle turns (`MU` 2026), `~1.4–2.4` effective bets, goodwill distortion, SIC mismatch. |
+| Upgraded `GP/A` → `CbOP` (fallback `OP/A`) | Cash-based operating profitability (`Ball et al. 2016`: `t = 6.29`) removes SG&A noise, R&D distortion, and accruals. |
+| Added **Value (`EBIT / EV`)** | Missing negative-correlation offset (`~−0.44` vs Quality) to survive junk-rally whipsaws (`2009`, `Nov 2020`, `Jan 2023`). |
+| `MOM_12_1` → **`MOM_12_7`** | Intermediate momentum drives the premium without `6–2` reversal noise (`Novy-Marx 2012`). |
+| Sector-neutralized + **`Top-30` / hold-to-`60`** buffer | Removes tech/pharma/goodwill sector skew, cuts idio TE (`25%/√30 = 4.6%` vs `6.5%`), halves turnover. |
+| **Quarterly** rebalance (not monthly) | Cuts retail execution drag and short-term churn (`#trials`: **1 arm only**, not 2!). |
+
+## 2. Disclosures & Tax Warning
+
+- **Survivorship bias (`Alpaca Free 2016–2026`):** Missing delistings add roughly **`+1% to +2%/yr`**
+  level bias (`Elton, Gruber & Blake 1996`; `Shumway 1997`). Treat Alpaca results as a **falsification
+  screen only** — confirmatory promotion requires **Sharadar `1998–2026`** (`$499/yr`, delisted included).
+- **Multiple testing:** Counted as **1 trial** (`#trials += 1`). With `~20` prior repo trials, a 10-year
+  backtest **cannot prove** `IR = 0.3–0.4`; it can only **falsify** bad designs.
+- **Tax account note:** Even buffered quarterly stock picking realizes higher capital-gains drag than
+  ETFs in US taxable accounts. **Roth/IRA is strongly preferred** if ever traded live.
+- **Filing scope:** US-GAAP `10-K`/`10-Q` only (`form IN ('10-K','10-Q','10-K/A','10-Q/A')`,
+  `version.startswith('us-gaap/')`). Excludes foreign `20-F`/`6-K` ADRs (`TSM, ASML, STM, ARM, UMC,
+  ASX, GFS`), Financials/REITs (`SIC 6000–6999` incl. `MSTR` at `6199`), payments (`V, MA, PYPL` at
+  `SIC 7389`), and pending cash M&A targets (`SLAB, SYNA, VECO, BILL, NSC`).
+
+## 3. Data & Eligibility Gate (Last XNYS Close of Mar, Jun, Sep, Dec)
+
+- **Alpaca SIP:** `adjustment=all` (total return, `MOM_12_7`, benchmarks) + `adjustment=raw`
+  (eligibility only: raw close `>= $5.00`, 60-session median `$VOL >= $5M`, `>= 252` daily bars).
+- **SEC EDGAR FSDS (`YYYYqN.zip`, `2014q1+`):** exact rules in
+  [`sec_edgar_tag_mapping.md`](../research/sec_edgar_tag_mapping.md) (`segments == ''`, `coreg == ''`,
+  `uom IN ('USD','shares')`, banned decoy tags, per-`(cik, ddate, qtrs)` resolution, dedup
+  `ORDER BY filed ASC, accepted ASC, adsh ASC` keeping **first** `filed_date < rebalance_close_date`,
+  max staleness `<= 180` cal days, CIK reorg bridge e.g. `SYY`).
+- **Dual-class dedup:** keep higher 60d median `$VOL` per issuer (tie: ticker asc).
+- **Fail closed:** log explicit counts for every exclusion reason (`non_us_gaap_or_excluded_form`,
+  `excluded_sic_or_ma`, `duplicate_issuer`, `raw_price_lt_5`, `dollar_vol_lt_5m`, `short_history`,
+  `stale_filing`, `non_positive_ev_or_assets`, `missing_feature`).
+
+## 4. Three Equal-Weight Pillars (Zero Learned Parameters, Sector-Neutral)
+
+1. **Quality (`CbOP`):** TTM Cash-Based Operating Profitability scaled by `Assets`
+   (`Ball et al. 2016`), adding back R&D (`ResearchAndDevelopmentExpense` when reported):
+   `(GrossProfit − SG&A + R&D − ΔWorkingCapitalAccruals) / Assets`.
+   If operating-cash/working-capital lines are unavailable on a filing, fall back deterministically
+   to **R&D-adjusted `OP/A`** (flag `quality_fallback_opa` count; fail row if `Assets <= 0` or both missing).
+2. **Value (`EBIT / EV`):** TTM Operating Income (`EBIT`) divided by Enterprise Value
+   (`MarketCap_raw + TotalDebt − CashAndEquivalents`, where `MarketCap_raw = raw_close * diluted_or_basic_shares_PIT`,
+   split-safe). Exclude rows with `EV <= 0`.
+3. **Momentum (`MOM_12_7`):** `(adj_close_{m-7} / adj_close_{m-12}) - 1` using month-end XNYS
+   total-return closes (`Novy-Marx 2012`; skips the most recent 6 months!).
+
+- **Sector neutralization:** group eligible stocks by **2-digit SIC major group** (or mapped 9-sector
+  table; groups with `< 10` stocks pool into `"other"`). Within each group at rebalance date `m`:
+  1. **Winsorize raw factor values at `p1/p99`** *before* computing mean/std (prevent outlier collapse).
+  2. Standardize `z = (x − mean) / std` (`ddof=1`; halt factor within group if `std == 0`).
+- **Composite score:** **`(1/3) * z(CbOP) + (1/3) * z(EBIT/EV) + (1/3) * z(MOM_12_7)`** (ties: ticker asc).
+
+## 5. Buffered Portfolio, Execution & Costs
+
+- **Cadence:** Quarterly (decide last XNYS close of Mar/Jun/Sep/Dec; fill first XNYS open next month).
+- **Hysteresis buffer (slashes turnover):**
+  - Target size: **`K = 30`** equal weight (`1/30` each; at `$5k` fractional = `~$167`/position).
+  - **Hold rule:** keep every currently held eligible stock ranked **`<= 60`**.
+  - **Buy rule:** fill remaining open slots (`30 − n_kept`) with the highest-ranked *unheld* stocks.
+  - (If `< 30` eligible stocks exist, halt rebalance with explicit error.)
+- **Costs:** decision **`10 bps/side`** (realistic blended retail mid/large-cap open!), stress
+  **`15 bps/side`**, diagnostic **`5 bps/side`** + 2026 SEC §31 / FINRA TAF (`Oct 1–Dec 31` pause) / CAT.
+- **Uninvested cash:** earns `SHY` total return. **NO latched `5%` DD halt in signal research.**
+
+## 6. Comparators & Pre-Registered Gates (Evaluated Once)
+
+- **Comparators:** **`factor_etf_v1` (Variant S & T)**, `UnivEW`, `SPY`, `SHY`.
+- **Data-quality gate (before ANY return):** `>= 75%` valid 3-pillar coverage on `>= 90%` of
+  rebalance dates; `0` future `filed_date` violations; `5/5` manual 10-K/10-Q checks (`NVDA, AMD, MU,
+  TXN, JPM`).
+- **Screening PASS (justifies Sharadar `$499/yr` confirmation; ALL required):**
+  1. Net total return CAGR beats **`factor_etf_v1` Variant S** at `10 bps/side` (otherwise just buy the ETFs!).
+  2. Net `Top-30 − UnivEW > 0` at `10 bps/side` and `>= 0` at `15 bps/side`.
+  3. OLS Jensen's `α > 0` vs `(SPY − SHY)` with Newey-West (lag 2 quarters) `t >= 1.5`
+     *(note: confirmatory bar on Sharadar `1998–2026` is `t >= 2.0`, labeled honestly against `M ~ 20` repo trials)*.
+  4. Annualized one-way turnover `<= 120%/yr` (proves the buffer works).
+  5. Positive net `Top-30 − Bottom-30` diagnostic spread.
+- **KILL:** fails to beat `factor_etf_v1` OR `t < 1.0` OR `Top-30 − UnivEW <= 0` → archive and save `$499/yr`.
+
+## 7. Non-Goals & Change Log
+
+- **Non-goals:** no parameter sweeps over `K`, buffer (`60`), lookbacks, weights, or sectors; no ML/GBDT;
+  no `SUE`, `SemiCycle`, or semi-only `Arm B`; no live trading; no edits to `risk.yaml`/`limits.py`.
+
+| Date | Change | Reason |
+|---|---|---|
+| 2026-12-19 | Initial frozen spec (replaces `factor_ranker_v1.md` pre-returns). | Incorporates Tracks A/B/C deep research: `CbOP`, `EBIT/EV`, `MOM_12_7`, sector neutrality, `30/60` buffer, quarterly cadence, ETF hurdle. |

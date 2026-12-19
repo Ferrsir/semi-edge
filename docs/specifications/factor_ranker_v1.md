@@ -1,6 +1,16 @@
 # Specification: `factor_ranker_v1` (US-GAAP Equity Factor Ranker)
 
-Status: **PROPOSED 2026-12-19 (pre-returns).** Frozen before any `factor_ranker_v1` score or return
+> **SUPERSEDED 2026-12-19 (BEFORE ANY DATA FETCH OR RETURNS):** Retained verbatim as audit trail
+> per ground rule 3. Deep empirical research flagged three fatal defects prior to implementation:
+> (1) `SUE`/PEAD in large/mid-cap `10-Q/10-K` monthly rebalances is triple-killed (post-2006 decay,
+> SRW vs consensus penalty, 16–30 day lag), (2) `SemiCycle` mixes balance-sheet stock with
+> quarterly flow and inverts at semi cycle turns (e.g., `MU` FY26 `+40.9 pp` GM while stock fell
+> `~56%`), and (3) `Arm B` (`Top-8` US semis) has `~1.4–2.4` effective bets, unneutralized
+> M&A-goodwill distortion, and a SIC allowlist mismatch.
+> **Replaced by:** [`factor_etf_v1.md`](factor_etf_v1.md) (primary `$5k` baseline) and
+> [`factor_ranker_v2.md`](factor_ranker_v2.md) (single-arm R&D stock challenger).
+
+Status: **SUPERSEDED 2026-12-19 (never run; pre-returns).** Frozen before any `factor_ranker_v1` score or return
 statistic is computed (ground rule 3). No parameter sweeps; any later change requires a dated
 change-log entry, rationale, and results under both versions.
 
