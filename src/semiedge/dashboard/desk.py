@@ -124,6 +124,53 @@ def _exit_label(kind: str, price: float | None, stop: float | None, target: floa
     return "exit"
 
 
+# Broker-acknowledged and still working (§6.4). Only these can make a position protected.
+_CONFIRMED_PROTECTION = frozenset({"accepted", "partially_filled"})
+# "staged" was never sent, so it cannot be working at the broker. Every other non-terminal row
+# ("submitting", "submitted", "unknown", "cancel_pending", ...) may be live there.
+_NEVER_SENT = frozenset({"staged"})
+
+
+def _nonblank_str(value: object) -> bool:
+    return type(value) is str and bool(value.strip())
+
+
+def _confirmed_protection(position: dict[str, Any], orders: Iterable[Any]) -> bool:
+    """F-1117/F-1225: True only if every protective row for the symbol that may be live at the
+    broker is a confirmed, well-formed sell for this position's current entry, with a stop at or
+    above the recorded stop, and together they cover exactly the remaining quantity (§6.3:
+    protection qty must equal position qty). Anything missing, unconfirmed, stale or
+    inconsistent reads as not protected."""
+    qty, stop = position.get("qty"), _finite(position.get("stop"))
+    entry, symbol = position.get("entry_client_order_id"), position.get("symbol")
+    if type(qty) is not int or qty < 1 or stop is None or stop <= 0:
+        return False
+    if not _nonblank_str(entry) or not _nonblank_str(symbol):
+        return False
+    covered = 0
+    for order in orders:
+        intent = order.intent
+        if intent.symbol != symbol:
+            continue
+        if order.status in TERMINAL_STATUSES or order.status in _NEVER_SENT:
+            continue
+        order_stop = _finite(intent.stop_price)
+        if not (
+            order.status in _CONFIRMED_PROTECTION
+            and _nonblank_str(order.broker_order_id)
+            and intent.parent_client_order_id == entry
+            and intent.side == "sell"
+            and order_stop is not None
+            and order_stop >= stop
+            and type(intent.qty) is int
+            and type(order.filled_qty) is int
+            and 0 <= order.filled_qty < intent.qty
+        ):
+            return False  # a live row we cannot account for: never report the stop as armed
+        covered += intent.qty - order.filled_qty
+    return covered == qty
+
+
 def collect_desk(
     store: Any,
     *,
@@ -167,13 +214,11 @@ def collect_desk(
         entry_orders = len(entries)
         last_ordered = entries[-1].intent.symbol if entries else None
 
-    open_symbols = {str(p["symbol"]) for p in positions if p.get("status") in {"open", "exiting"}}
-    protection = [
-        o
-        for o in store.orders(kinds=["protection"])
-        if o.status not in TERMINAL_STATUSES and o.intent.symbol in open_symbols
-    ]
-    protected_symbols = {o.intent.symbol for o in protection}
+    open_rows = [p for p in positions if p.get("status") in {"open", "exiting"}]
+    protection = list(store.orders(kinds=["protection"])) if open_rows else []
+    protected_symbols = {
+        str(p["symbol"]) for p in open_rows if _confirmed_protection(p, protection)
+    }
     open_positions = tuple(
         OpenPosition(
             symbol=str(p["symbol"]),
@@ -184,8 +229,7 @@ def collect_desk(
             held=str(p.get("held_sessions", UNAVAILABLE)),
             protected=str(p["symbol"]) in protected_symbols,
         )
-        for p in positions
-        if p.get("status") in {"open", "exiting"}
+        for p in open_rows
     )
 
     trades = tuple(_closed_trades(store))
@@ -204,7 +248,7 @@ def collect_desk(
         risk_approved=risk_approved,
         risk_rejected=risk_rejected,
         entry_orders=entry_orders,
-        stops_armed=len(protection),
+        stops_armed=len(protected_symbols),
         top_symbol=str(eligible_rows[0]["symbol"]) if eligible_rows else None,
         last_rejected=last_rejected,
         last_approved=last_approved,
@@ -496,7 +540,7 @@ def _positions(desk: Desk) -> str:
     cards = "".join(
         f'<div class="card pos"><div class="pos-head"><b>{_sym(p.symbol)}</b>'
         f'<span class="pill {"ok" if p.protected else "bad"}">'
-        f"{'stop armed' if p.protected else 'no stop order'}</span></div>"
+        f"{'stop armed' if p.protected else 'stop not confirmed'}</span></div>"
         f'<div class="pos-line">{p.qty:,} sh @ {_money(p.entry)}</div>'
         f"{_range_bar(p)}"
         f'<div class="muted sm">{_held(p.held)}</div></div>'
