@@ -21,6 +21,7 @@ from datetime import date
 from typing import Any
 
 from semiedge.security.untrusted import UntrustedText
+from semiedge.state.models import TERMINAL_STATUSES
 
 UNAVAILABLE = "unavailable"
 # Same rule as the state store's symbol check; the dashboard may not import the writer.
@@ -123,32 +124,40 @@ def _exit_label(kind: str, price: float | None, stop: float | None, target: floa
     return "exit"
 
 
-# Broker-acknowledged and still working (§6.4). "staged" was never sent; "submitting",
-# "submitted" and "unknown" are not acknowledged; "cancel_pending" may vanish at any moment.
+# Broker-acknowledged and still working (§6.4). Only these can make a position protected.
 _CONFIRMED_PROTECTION = frozenset({"accepted", "partially_filled"})
+# "staged" was never sent, so it cannot be working at the broker. Every other non-terminal row
+# ("submitting", "submitted", "unknown", "cancel_pending", ...) may be live there.
+_NEVER_SENT = frozenset({"staged"})
+
+
+def _nonblank_str(value: object) -> bool:
+    return type(value) is str and bool(value.strip())
 
 
 def _confirmed_protection(position: dict[str, Any], orders: Iterable[Any]) -> bool:
-    """F-1117: True only if confirmed protective sells for this position's current entry cover
-    exactly its remaining quantity (§9: protection qty must equal position qty) with a stop at or
-    above the recorded stop. Anything missing or inconsistent reads as not protected."""
-    qty, stop, entry = (
-        position.get("qty"),
-        _finite(position.get("stop")),
-        position.get("entry_client_order_id"),
-    )
+    """F-1117/F-1225: True only if every protective row for the symbol that may be live at the
+    broker is a confirmed, well-formed sell for this position's current entry, with a stop at or
+    above the recorded stop, and together they cover exactly the remaining quantity (§6.3:
+    protection qty must equal position qty). Anything missing, unconfirmed, stale or
+    inconsistent reads as not protected."""
+    qty, stop = position.get("qty"), _finite(position.get("stop"))
+    entry, symbol = position.get("entry_client_order_id"), position.get("symbol")
     if type(qty) is not int or qty < 1 or stop is None or stop <= 0:
         return False
-    if not isinstance(entry, str) or not entry:
+    if not _nonblank_str(entry) or not _nonblank_str(symbol):
         return False
     covered = 0
     for order in orders:
         intent = order.intent
+        if intent.symbol != symbol:
+            continue
+        if order.status in TERMINAL_STATUSES or order.status in _NEVER_SENT:
+            continue
         order_stop = _finite(intent.stop_price)
-        if (
+        if not (
             order.status in _CONFIRMED_PROTECTION
-            and order.broker_order_id
-            and intent.symbol == position["symbol"]
+            and _nonblank_str(order.broker_order_id)
             and intent.parent_client_order_id == entry
             and intent.side == "sell"
             and order_stop is not None
@@ -157,7 +166,8 @@ def _confirmed_protection(position: dict[str, Any], orders: Iterable[Any]) -> bo
             and type(order.filled_qty) is int
             and 0 <= order.filled_qty < intent.qty
         ):
-            covered += intent.qty - order.filled_qty
+            return False  # a live row we cannot account for: never report the stop as armed
+        covered += intent.qty - order.filled_qty
     return covered == qty
 
 

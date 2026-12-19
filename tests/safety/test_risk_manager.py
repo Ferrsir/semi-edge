@@ -654,3 +654,39 @@ def test_f1116_control_valid_pending_sell_still_passes_r02() -> None:
     decision = _one(_manager(), _proposal(), _portfolio(pending_orders=(sell,)))
     assert decision.approved
     assert decision.approved_shares == 50
+
+
+# ------------------------------------------------------------------ F-1226 / F-1227 (#294 review)
+
+
+def test_f1226_one_shot_pending_iterable_cannot_skip_validation() -> None:
+    """_Batch used to consume a generator, leaving R02 nothing to validate."""
+    malformed = replace(_BLOCKING_BUY, side=None)  # type: ignore[arg-type]
+    portfolio = _portfolio(pending_orders=(o for o in (malformed,)))
+    decision = _one(_manager(), _proposal(), portfolio)
+    assert not decision.approved
+    assert "invalid_input" in decision.reasons
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"pending_orders": [_BLOCKING_BUY]},
+        {"pending_orders": []},
+        {"positions": []},
+        {"positions": [PositionView("BBB", 1, 100.0, 100.0)]},
+    ],
+)
+def test_f1226_positions_and_pending_must_be_tuples(changes: dict[str, object]) -> None:
+    decision = _one(_manager(), _proposal(), _portfolio(**changes))
+    assert not decision.approved
+    assert "invalid_input" in decision.reasons
+    assert "must be a tuple" in _check(decision, "R02_inputs").detail
+
+
+@pytest.mark.parametrize("symbol", [" ZZZ", "ZZZ ", "   ", "\tZZZ"])
+def test_f1227_pending_symbol_must_be_stripped_and_non_blank(symbol: str) -> None:
+    malformed = replace(_BLOCKING_BUY, symbol=symbol)
+    decision = _one(_manager(), _proposal(), _portfolio(pending_orders=(malformed,)))
+    assert not decision.approved
+    assert "invalid_input" in decision.reasons

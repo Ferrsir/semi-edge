@@ -129,8 +129,40 @@ def _not_evaluated(check_id: str, why: str) -> RiskCheck:
     return RiskCheck(check_id, False, None, None, f"not evaluated: {why}")
 
 
-def _input_problems(proposal: EntryProposal, portfolio: PortfolioView) -> list[str]:
+def _pending_problems(pending: Sequence[PendingOrderView]) -> list[str]:
     problems: list[str] = []
+    for order in pending:
+        # F-1116/F-1180: an unrecognised side drops out of buy_notional and a wrong entry flag out
+        # of the R09 slot count, so classification is validated here. Long-only: BUY <=> entry.
+        # F-1227: the symbol must be a plain, non-blank, stripped str so R08 can match it.
+        if (
+            type(order.symbol) is not str
+            or not order.symbol.strip()
+            or order.symbol != order.symbol.strip()
+            or not isinstance(order.side, OrderSide)
+            or type(order.is_entry) is not bool
+            or order.is_entry != (order.side is OrderSide.BUY)
+        ):
+            problems.append(
+                f"pending {order.symbol!r}: needs a symbol, an OrderSide side and a bool "
+                "is_entry, with BUY exactly when is_entry"
+            )
+        if not _whole(order.remaining_qty, 1) or not (
+            _finite(order.valuation_price) and order.valuation_price > 0
+        ):
+            problems.append(f"pending {order.symbol}: qty must be > 0 and price finite > 0")
+    return problems
+
+
+def _input_problems(
+    proposal: EntryProposal, portfolio: PortfolioView, pending: Sequence[PendingOrderView]
+) -> list[str]:
+    """``pending`` is the batch's working copy: the orders that are actually reserved."""
+    problems: list[str] = []
+    # F-1226: a one-shot iterable would be consumed by _Batch and then validate as empty.
+    for name in ("positions", "pending_orders"):
+        if not isinstance(getattr(portfolio, name), tuple):
+            problems.append(f"{name} must be a tuple")
     floats = {
         "score": proposal.score,
         "entry_reference": proposal.entry_reference,
@@ -161,24 +193,7 @@ def _input_problems(proposal: EntryProposal, portfolio: PortfolioView) -> list[s
             problems.append(
                 f"position {position.symbol}: qty must be > 0 and mark/entry prices finite > 0"
             )
-    for order in portfolio.pending_orders:
-        # F-1116/F-1180: an unrecognised side drops out of buy_notional and a wrong entry flag out
-        # of the R09 slot count, so classification is validated here. Long-only: BUY <=> entry.
-        if (
-            not isinstance(order.symbol, str)
-            or not order.symbol
-            or not isinstance(order.side, OrderSide)
-            or type(order.is_entry) is not bool
-            or order.is_entry != (order.side is OrderSide.BUY)
-        ):
-            problems.append(
-                f"pending {order.symbol!r}: needs a symbol, an OrderSide side and a bool "
-                "is_entry, with BUY exactly when is_entry"
-            )
-        if not _whole(order.remaining_qty, 1) or not (
-            _finite(order.valuation_price) and order.valuation_price > 0
-        ):
-            problems.append(f"pending {order.symbol}: qty must be > 0 and price finite > 0")
+    problems += _pending_problems(pending)
     return problems
 
 
@@ -308,7 +323,7 @@ class RiskManager:
                 rejects.append(reason)
 
         record(*self._r01_mode(portfolio))
-        problems = _input_problems(proposal, portfolio)
+        problems = _input_problems(proposal, portfolio, batch.pending)
         record(
             _check("R02_inputs", not problems, "; ".join(problems) or "all inputs valid"),
             "invalid_input",

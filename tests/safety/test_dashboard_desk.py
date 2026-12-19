@@ -311,7 +311,7 @@ def test_desk_symbol_rule_matches_the_store():
 # ------------------------------------------------------------------ F-1117 (#229)
 # A position counts as protected only when broker-confirmed (accepted / partially_filled, with a
 # broker order id) protective sells for its current entry cover exactly its remaining quantity at
-# a stop at or above the recorded stop (spec phase2-4 §9: protection qty must equal position qty).
+# a stop at or above the recorded stop (spec phase2-4 §6.3: protection qty must equal position qty).
 
 
 class _ProtOrder:
@@ -444,3 +444,70 @@ def test_f1117_control_confirmed_full_cover_is_armed(protection, position):
     assert desk.stops_armed == 1
     [shown] = desk.positions
     assert shown.protected is True
+
+
+# ------------------------------------------------------------------ F-1225 / F-1228 (#294 review)
+# Every protective row for the symbol that may be live at the broker (anything not terminal and
+# not a never-sent "staged" row) must be a confirmed, well-formed stop for the current entry.
+# One unaccounted live row next to an otherwise complete stop means the position is not shown
+# as protected.
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param(_ProtOrder(parent="e0", broker_order_id="b-old"), id="live-earlier-entry"),
+        pytest.param(_ProtOrder(stop=90.0, qty=1, broker_order_id="b-low"), id="live-lower-stop"),
+        pytest.param(_ProtOrder(stop=None, qty=1, broker_order_id="b-x"), id="live-no-stop"),
+        pytest.param(_ProtOrder(status="cancel_pending", broker_order_id="b-c"), id="cancel-pend"),
+        pytest.param(_ProtOrder(status="unknown", broker_order_id=None), id="unknown-row"),
+        pytest.param(_ProtOrder(status="submitted", broker_order_id=None), id="submitted-row"),
+        pytest.param(_ProtOrder(qty=1, broker_order_id=None), id="live-missing-broker-id"),
+        pytest.param(_ProtOrder(side="buy", qty=1, broker_order_id="b-b"), id="live-buy"),
+        pytest.param(_ProtOrder(qty=0, broker_order_id="b-z"), id="live-zero-qty"),
+    ],
+)
+def test_f1225_unaccounted_live_row_disarms_a_complete_stop(extra):
+    desk = _protection_desk([_ProtOrder(), extra])
+    assert desk.stops_armed == 0
+    [shown] = desk.positions
+    assert shown.protected is False
+
+
+def test_f1225_invalid_filled_qty_on_a_live_row_disarms():
+    bad = _ProtOrder(qty=1, broker_order_id="b-f")
+    bad.filled_qty = "0"
+    assert _protection_desk([_ProtOrder(), bad]).stops_armed == 0
+
+
+@pytest.mark.parametrize(
+    ("protection", "position"),
+    [
+        pytest.param([_ProtOrder(broker_order_id="   ")], None, id="blank-broker-id"),
+        pytest.param([_ProtOrder(broker_order_id=123)], None, id="non-str-broker-id"),
+        pytest.param(
+            [_ProtOrder(parent="  ")],
+            _open_position(entry_client_order_id="  "),
+            id="blank-entry-id",
+        ),
+        pytest.param(
+            [_ProtOrder(parent=7)], _open_position(entry_client_order_id=7), id="non-str-entry-id"
+        ),
+    ],
+)
+def test_f1228_ids_must_be_non_blank_strings(protection, position):
+    desk = _protection_desk(protection, position)
+    assert desk.stops_armed == 0
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param(_ProtOrder(status="staged", broker_order_id=None), id="staged-replacement"),
+        pytest.param(_ProtOrder(status="canceled", parent="e0"), id="canceled-old-stop"),
+        pytest.param(_ProtOrder(status="filled", stop=90.0), id="filled-row"),
+        pytest.param(_ProtOrder(symbol="NVDA", parent="e9"), id="other-symbol-live"),
+    ],
+)
+def test_f1225_control_terminal_staged_or_other_symbol_rows_are_ignored(extra):
+    assert _protection_desk([_ProtOrder(), extra]).stops_armed == 1
