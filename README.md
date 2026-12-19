@@ -4,9 +4,9 @@ Semiconductor research and **paper-trading-only** platform under development. Li
 prohibited in code, config and policy.
 
 ## Status (2026-12-18)
-"Tested" means covered by the offline suite in CI (`3,212` passed, `2` skipped at `4986131`). Nothing is deployed for automated trading, **0 historical strategies have passed pre-registered gates**, and no result here is evidence of a trading edge.
+"Tested" means covered by the offline suite in CI (`3,212` passed, `2` skipped at `4986131`). Nothing is deployed for automated trading, **no strategy clears all of its required tests** (`dip_v1` passed its own holdout, then failed replication), and no result here is evidence of a trading edge.
 
-Following the 2026-12-18 audit pivot (**Milestone #13: EPIC 13 — Factor Ranker v1 & Paper Bot Pivot**), intraday OHLCV, ML meta-labeling, consensus peer-earnings, and price-only collection tracks are archived. Current focus is bugfixing (`#229`, `#281`–`#283`), screening the equal-weight US-GAAP fundamental + momentum ranker (`factor_ranker_v1`, PR `#288` / `#284`–`#285`), and completing the monthly Alpaca Paper bot (`#213`, `#286`–`#287`).
+Following the 2026-12-18 audit pivot (**Milestone #13: EPIC 13 — Factor Ranker v1 & Paper Bot Pivot**), intraday OHLCV, ML meta-labeling, consensus peer-earnings, and price-only collection tracks are archived. Current focus is bugfixing (`#229`, `#281`–`#283`), the pre-registered quarterly factor baselines proposed in PR `#288` (`factor_etf_v1`: QUAL/VLUE/MTUM with an SHY trend brake, the primary `$5k` baseline; `factor_ranker_v2`: sector-neutral CbOP + EBIT/EV + MOM_12_7 R&D challenger; `factor_ranker_v1` is superseded, pre-returns; implementation `#284`–`#285`, `#291`), and a quarterly Alpaca Paper rebalancer (`#213`, `#286`–`#287`). The factor specs are `PROPOSED`, have no results, and paper deployment is blocked on an owner risk-profile decision (`#286`).
 
 | Area | Module | State |
 |---|---|---|

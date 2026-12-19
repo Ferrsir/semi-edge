@@ -4,14 +4,14 @@ Every strategy SEMI-EDGE has specified, in the order it was specified. Entries a
 A strategy that fails keeps its entry, its spec and its results document.
 
 Statuses: `PROPOSED`, `IN DEVELOPMENT`, `FAILED`, `RESEARCH LEAD`, `HISTORICALLY VALIDATED`,
-`FORWARD TESTING`, `PAPER CANDIDATE`, `RETIRED`. No strategy may be marked validated on in-sample
+`FORWARD TESTING`, `PAPER CANDIDATE`, `RETIRED`, `SUPERSEDED`. No strategy may be marked validated on in-sample
 results alone.
 
 **Current state (2026-12-18): no strategy clears all of its required tests, and none is approved
 for SIM or paper trading.** `dip_v1` passed its own holdout and then failed its replication.
 Following the 2026-12-18 audit, all intraday OHLCV, ML meta-labeling, consensus peer-earnings, and
 price-only collection tracks are archived under **EPIC 13** (Milestone #13). The active pre-registered
-research proposal is `factor_ranker_v1` (PR #288 / #280, pre-returns).
+research proposals are `factor_etf_v1` (primary `$5k` baseline) and `factor_ranker_v2` (R&D challenger), both quarterly and PROPOSED in PR #288 / #280 with no returns computed; `factor_ranker_v1` is SUPERSEDED (pre-returns, never run).
 
 Conventions for every entry below:
 
@@ -54,7 +54,9 @@ Conventions for every entry below:
 | pead_v1 | 20 sessions | claude | BLOCKED / EXPIRED | Acquisition window closed 2026-12-06 at 50/60 (#221/#237) |
 | peer_earnings_v1 | 5 sessions | codex | BLOCKED / ARCHIVED | No PIT archive (#262); max 336 < 1,000 floor (#260) |
 | price_collection | quarterly meta | codex | ABSTAINED / ARCHIVED | 0/32 folds eligible (max 216 < 1,000; 972 total over 10.8 yrs, #277) |
-| factor_ranker_v1 | monthly US-GAAP | gemini / aurora | PROPOSED (PR #288) | Pre-returns; equal-weight GP/A + MOM_12_1 + SUE (+ semi sleeve) |
+| factor_ranker_v1 | monthly US-GAAP | gemini / aurora | SUPERSEDED (pre-returns) | Never run; replaced by factor_etf_v1 / factor_ranker_v2 in PR #288 |
+| factor_etf_v1 | quarterly ETFs | gemini / aurora | PROPOSED (PR #288) | Pre-returns; QUAL/VLUE/MTUM equal weight (S) or with SMA-200 SHY brake (T) |
+| factor_ranker_v2 | quarterly US-GAAP | gemini / aurora | PROPOSED (PR #288) | Pre-returns; CbOP + EBIT/EV + MOM_12_7, sector-neutral, Top-30/hold-60 |
 
 ## Entries
 
@@ -234,7 +236,9 @@ Conventions for every entry below:
 - Status: **BLOCKED / EXPIRED** (2026-12-06). Frozen acquisition window (2026-11-30..2026-12-06)
   stopped at 50/60 accepted responses after the Dec 4 `MCK` `vendor_message` refusal
   (`docs/research/evidence/pead-acquisition-2026-12-04.md`); issues #221/#237/#258 archived.
-  Replaced conceptually by as-reported SEC EDGAR `SUE` inside `factor_ranker_v1`.
+  No Dec 5 or Dec 6 attempt is recorded in the repo evidence (the last evidence file is Dec 4) or in
+  the #237 comments; the window lapsed at 50/60 and #237 was closed as expired on 2026-12-19.
+  `SUE` is not carried into the successors: `factor_ranker_v2` dropped it.
 
 ### core_exposure_v1: market-exposure baseline for the SIM bot (SPY, QQQ, IWM)
 
@@ -266,12 +270,27 @@ Conventions for every entry below:
 
 ### factor_ranker_v1: equal-weight US-GAAP fundamental + momentum linear ranker
 
-- Proposed pre-returns spec in PR #288 (#280, `docs/specifications/factor_ranker_v1.md`). Fixed
-  equal weights, zero learned ML parameters: Arm A (`GP/A`, `MOM_12_1`, split-adjusted `SUE` on
-  300–500 US-GAAP `10-K/10-Q` stocks) and Arm B (US semi/hardware/infra sub-sleeve adding
-  `ΔGM_YoY - Δ(InventoryNet/Revenue)_YoY`). Screening test on `$0/mo` Alpaca Free (`adj=all`/`raw`)
-  + SEC EDGAR FSDS (`YYYYqN.zip`) before any paid Sharadar confirmation.
-- Status: **PROPOSED (PR #288 open, pre-returns; implementation tracked in #284–#287)**.
+- Spec `docs/specifications/factor_ranker_v1.md` (PR #288 / #280), retained verbatim as an audit
+  trail. Monthly; Arm A (`GP/A`, `MOM_12_1`, split-adjusted `SUE`) and Arm B (semi sub-sleeve).
+- Status: **SUPERSEDED (pre-returns, never run)** on 2026-12-19, before any return statistic, by
+  `factor_etf_v1` and `factor_ranker_v2`.
+
+### factor_etf_v1: low-cost multi-factor ETF baseline (primary `$5k`)
+
+- Spec `docs/specifications/factor_etf_v1.md` (PR #288 / #280). Quarterly decide-at-close,
+  fill-next-open. Variant S: `1/3` each QUAL, VLUE, MTUM; Variant T: the same with each sleeve routed
+  to SHY when below its 200-day average. Comparators SPY, 60/40 SPY/IEF, SHY; two variants only.
+- Status: **PROPOSED (PR #288 open, pre-returns; skeleton #291, no result)**. Paper deployment is
+  blocked on an owner risk-profile decision (#286): the needed profile exceeds `limits.py` ceilings.
+
+### factor_ranker_v2: sector-neutral US-GAAP single-stock R&D challenger
+
+- Spec `docs/specifications/factor_ranker_v2.md` (PR #288 / #280). Quarterly; equal-weight `CbOP`,
+  `EBIT/EV`, `MOM_12_7` z-scores (MAD-winsorized, within SIC group), Top-30 with a hold-to-60 buffer.
+  Must beat `factor_etf_v1` net of costs; survivorship-biased free data makes it a falsification
+  screen only.
+- Status: **PROPOSED (PR #288 open, pre-returns; skeleton #291, no result)**. Anything other than a
+  Screening PASS means archive and no Sharadar purchase.
 
 The lead-lag program (`docs/research/LEAD_LAG_RESEARCH_PLAN.md`) adds H1 to H4.
 
