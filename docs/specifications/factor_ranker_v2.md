@@ -60,7 +60,9 @@ complexity. Paper-only; no live trading.
 
 - **Sector neutralization:** group eligible stocks by **2-digit SIC major group** (or mapped 9-sector
   table; groups with `< 10` stocks pool into `"other"`). Within each group at rebalance date `m`:
-  1. **Winsorize raw factor values at `p1/p99`** *before* computing mean/std (prevent outlier collapse).
+  1. **Winsorize raw factor values *before* computing mean/std** using robust `median ± 3.0 × (1.4826 × MAD)`
+     (immune to single-stock outliers even in 10–60 stock sector groups, where linear `p1/p99` leaks
+     extreme values; fallback to `p5/p95` only if `MAD == 0`).
   2. Standardize `z = (x − mean) / std` (`ddof=1`; halt factor within group if `std == 0`).
 - **Composite score:** **`(1/3) * z(CbOP) + (1/3) * z(EBIT/EV) + (1/3) * z(MOM_12_7)`** (ties: ticker asc).
 
