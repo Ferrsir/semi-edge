@@ -50,7 +50,11 @@ from semiedge.config import (
     config_fingerprint,
     load_app_config,
 )
-from semiedge.config.loader import load_backtest_settings, load_earnings_settings
+from semiedge.config.loader import (
+    load_backtest_settings,
+    load_earnings_settings,
+    resolve_config_file,
+)
 from semiedge.dashboard.launch import launch
 from semiedge.data.alpaca_source import AlpacaMarketDataSource, MarketDataError
 from semiedge.data.calendar import TradingCalendar
@@ -1785,7 +1789,7 @@ def _earnings_provider(args: argparse.Namespace) -> EarningsProvider:
             override_max_age_days=es.override_max_age_days,
         ),
         cache_dir=settings.data_dir / "earnings",
-        override_path=config_dir / es.override_file,
+        override_path=resolve_config_file(config_dir, es.override_file),
         universe=config.universe.tradable_symbols,
         finnhub_api_key=secret(settings.finnhub_api_key),
         alphavantage_api_key=secret(settings.alphavantage_api_key),

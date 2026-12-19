@@ -1,5 +1,16 @@
 # trend_v1 forward-test universe (docs/specifications/trend_v1_forward.md, #180): U80 plus Y60.
 # Used only with --config-dir config/forward to extend the daily cache. NOT the trading universe.
+#
+# Corporate-action cleanup (#283, live-verified 2026-12-19; docs/research/factor_universe_2026.md):
+#   removed QRVO  acquired by SWKS, delisted 2026-10-05
+#   removed CFLT  acquired, delisted 2026-03
+#   removed EA    taken private, delisted 2026-08
+#   removed ROKU  acquired, delisted 2026-11
+#   PSTG -> P     renamed Everpure, ticker P effective 2026-04-17 (same CIK 0001474432)
+# BILL below is a pending cash-M&A target (PREM14A filed 2026-12-18): keep it out of new factor
+# runs. SLAB, SYNA, VECO and NSC carry the same flag but are not in this file.
+# The frozen research universes (config/u80, config/y60, config/h6, ...) still list the removed
+# names on purpose: recorded results are reproduced against them. See config/README.md.
 
 regime_benchmark: QQQ
 comparison_benchmarks: [SPY, QQQ]
@@ -33,7 +44,6 @@ members:
   - {symbol: "ARM", name: "ARM", group: forward, role: tradable}
   - {symbol: "GFS", name: "GFS", group: forward, role: tradable}
   - {symbol: "SWKS", name: "SWKS", group: forward, role: tradable}
-  - {symbol: "QRVO", name: "QRVO", group: forward, role: tradable}
   - {symbol: "LSCC", name: "LSCC", group: forward, role: tradable}
   - {symbol: "AMKR", name: "AMKR", group: forward, role: tradable}
   - {symbol: "COHR", name: "COHR", group: forward, role: tradable}
@@ -49,7 +59,7 @@ members:
   - {symbol: "DELL", name: "DELL", group: forward, role: tradable}
   - {symbol: "HPE", name: "HPE", group: forward, role: tradable}
   - {symbol: "NTAP", name: "NTAP", group: forward, role: tradable}
-  - {symbol: "PSTG", name: "PSTG", group: forward, role: tradable}
+  - {symbol: "P", name: "P", group: forward, role: tradable}
   - {symbol: "WDC", name: "WDC", group: forward, role: tradable}
   - {symbol: "STX", name: "STX", group: forward, role: tradable}
   - {symbol: "CIEN", name: "CIEN", group: forward, role: tradable}
@@ -85,7 +95,6 @@ members:
   - {symbol: "ZS", name: "ZS", group: forward, role: tradable}
   - {symbol: "TEAM", name: "TEAM", group: forward, role: tradable}
   - {symbol: "APP", name: "APP", group: forward, role: tradable}
-  - {symbol: "ROKU", name: "ROKU", group: forward, role: tradable}
   - {symbol: "PYPL", name: "PYPL", group: forward, role: tradable}
   - {symbol: "ZM", name: "ZM", group: forward, role: tradable}
   - {symbol: "DOCU", name: "DOCU", group: forward, role: tradable}
@@ -127,16 +136,14 @@ members:
   - {symbol: "TTD", name: "TTD", group: forward, role: tradable}
   - {symbol: "HUBS", name: "HUBS", group: forward, role: tradable}
   - {symbol: "VEEV", name: "VEEV", group: forward, role: tradable}
-  - {symbol: "BILL", name: "BILL", group: forward, role: tradable}
+  - {symbol: "BILL", name: "BILL", group: forward, role: tradable}  # pending M&A (PREM14A 2026-12-18)
   - {symbol: "GTLB", name: "GTLB", group: forward, role: tradable}
   - {symbol: "PATH", name: "PATH", group: forward, role: tradable}
   - {symbol: "ESTC", name: "ESTC", group: forward, role: tradable}
-  - {symbol: "CFLT", name: "CFLT", group: forward, role: tradable}
   - {symbol: "S", name: "S", group: forward, role: tradable}
   - {symbol: "FTNT", name: "FTNT", group: forward, role: tradable}
   - {symbol: "AKAM", name: "AKAM", group: forward, role: tradable}
   - {symbol: "ADSK", name: "ADSK", group: forward, role: tradable}
-  - {symbol: "EA", name: "EA", group: forward, role: tradable}
   - {symbol: "TTWO", name: "TTWO", group: forward, role: tradable}
   - {symbol: "RDDT", name: "RDDT", group: forward, role: tradable}
   - {symbol: "CVNA", name: "CVNA", group: forward, role: tradable}
