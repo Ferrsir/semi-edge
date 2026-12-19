@@ -479,7 +479,7 @@ class RebalanceLedger:
         row = (
             self._connection()
             .execute(
-                f"SELECT {_ORDER_COLUMNS} FROM rebalance_orders WHERE client_order_id = ?",  # noqa: S608 - constant columns
+                f"SELECT {_ORDER_COLUMNS} FROM rebalance_orders WHERE client_order_id = ?",  # noqa: S608 # nosec B608 - constant columns, bound params
                 (client_order_id,),
             )
             .fetchone()
@@ -493,7 +493,7 @@ class RebalanceLedger:
         rows = (
             self._connection()
             .execute(
-                f"SELECT {_ORDER_COLUMNS} FROM rebalance_orders "  # noqa: S608 - constant columns
+                f"SELECT {_ORDER_COLUMNS} FROM rebalance_orders "  # noqa: S608 # nosec B608 - constant columns, bound params
                 "WHERE strategy = ? AND rebalance_date = ? ORDER BY created_at, client_order_id",
                 (strategy, day),
             )
@@ -518,7 +518,7 @@ class RebalanceLedger:
         rows = (
             self._connection()
             .execute(
-                f"SELECT {_SLIPPAGE_COLUMNS} FROM slippage_log ORDER BY id"  # noqa: S608 - constant columns
+                f"SELECT {_SLIPPAGE_COLUMNS} FROM slippage_log ORDER BY id"  # noqa: S608 # nosec B608 - constant columns, bound params
             )
             .fetchall()
         )
@@ -733,7 +733,7 @@ class RebalanceLedger:
         )
         with self._txn() as conn:
             existing = conn.execute(
-                f"SELECT {_SLIPPAGE_COLUMNS} FROM slippage_log WHERE client_order_id = ?",  # noqa: S608 - constant columns
+                f"SELECT {_SLIPPAGE_COLUMNS} FROM slippage_log WHERE client_order_id = ?",  # noqa: S608 # nosec B608 - constant columns, bound params
                 (values[0],),
             ).fetchone()
             if existing is not None:
@@ -744,7 +744,7 @@ class RebalanceLedger:
                 )
             self._locked_order(conn, values[0])  # the order must exist (FK, explicit error)
             conn.execute(
-                f"INSERT INTO slippage_log ({_SLIPPAGE_COLUMNS}, recorded_at) "  # noqa: S608 - constant columns
+                f"INSERT INTO slippage_log ({_SLIPPAGE_COLUMNS}, recorded_at) "  # noqa: S608 # nosec B608 - constant columns, bound params
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (*values, stamp),
             )
@@ -752,7 +752,7 @@ class RebalanceLedger:
 
     def _locked_order(self, conn: sqlite3.Connection, client_order_id: str) -> RebalanceOrderRecord:
         row = conn.execute(
-            f"SELECT {_ORDER_COLUMNS} FROM rebalance_orders WHERE client_order_id = ?",  # noqa: S608 - constant columns
+            f"SELECT {_ORDER_COLUMNS} FROM rebalance_orders WHERE client_order_id = ?",  # noqa: S608 # nosec B608 - constant columns, bound params
             (client_order_id,),
         ).fetchone()
         if row is None:
