@@ -41,7 +41,7 @@ dev = [
     "pip-audit>=2.7",
 ]
 research = [
-    "scikit-learn==1.9.1",  # H5 model, pinned by the spec
+    "scikit-learn==1.10.0",  # H5 model, pinned by the spec
 ]
 
 [tool.hatch.build.targets.wheel]
